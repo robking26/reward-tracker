@@ -248,7 +248,7 @@ final class AppModel {
             }
             let after = before + result.newLines.sum(\.amount)
             audit("ledger", "\(result.newLines.count) reward line(s) recorded for \(month). Month total \(after.formatted()).")
-            if before < vaultRecord.allocation && after >= vaultRecord.allocation && settings.notificationsEnabled {
+            if before < vaultRecord.allocation && after >= vaultRecord.allocation && settings.notificationsEnabled && !Self.moneyRetired {
                 Notifier.vaultCompleted(vaultRecord.allocation)
             }
         }
@@ -319,6 +319,8 @@ final class AppModel {
     /// Runs the daily settlement once it's due: reconcile, release earned money, then
     /// create at most one Monzo payment that you approve in Starling.
     func settleIfDue(force: Bool = false) async {
+        // The money vault is retired: nothing is released, paid or invested any more. History is kept.
+        guard !Self.moneyRetired else { return }
         guard !isSettling, isBankConfigured, let banking else { return }
         isSettling = true
         defer { isSettling = false }
@@ -342,6 +344,9 @@ final class AppModel {
     }
 
     private static let lastSettlementKey = "settlement.lastDay"
+
+    /// 75 Hard has no money rewards. Settlement, payments and gold stay switched off.
+    static let moneyRetired = true
 
     var isSettlementDue: Bool {
         let last = UserDefaults.standard.string(forKey: Self.lastSettlementKey).flatMap(DayKey.init(string:))

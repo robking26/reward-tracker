@@ -26,7 +26,7 @@ enum Notifier {
 
     private static func post(id: String, body: String) {
         let content = UNMutableNotificationContent()
-        content.title = "Vaultality"
+        content.title = "75 Hard"
         content.body = body
         content.sound = .default
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)

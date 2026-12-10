@@ -1,22 +1,20 @@
 import SwiftUI
 
-/// The earnings dashboard, your day, the Gym and the Kitchen. Banking and vault administration live in Settings.
+/// Four tabs: Today (the daily plan), Train, Progress and Life (the Life Reset projects). Settings sits in the toolbar.
+/// The money vault, the kitchen and the calendar planner are no longer shown; their data is kept.
 struct RootView: View {
-    @Environment(AppModel.self) private var model
     @State private var showingSettings = false
 
     var body: some View {
         TabView {
-            ActivityView(showingSettings: $showingSettings)
-                .tabItem { Label("Vault", systemImage: "sterlingsign.circle") }
-            DayView(showingSettings: $showingSettings)
-                .tabItem { Label("Day", systemImage: "calendar") }
+            TodayView(showingSettings: $showingSettings)
+                .tabItem { Label("Today", systemImage: "checklist") }
             GymView(showingSettings: $showingSettings)
-                .tabItem { Label("Gym", systemImage: "dumbbell") }
-            NavigationStack {
-                KitchenView(showingSettings: $showingSettings)
-            }
-            .tabItem { Label("Kitchen", systemImage: "fork.knife") }
+                .tabItem { Label("Train", systemImage: "figure.strengthtraining.traditional") }
+            TransformationProgressView(showingSettings: $showingSettings)
+                .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+            LifeView(showingSettings: $showingSettings)
+                .tabItem { Label("Life", systemImage: "house") }
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView()
@@ -50,6 +48,7 @@ struct SettingsToolbarButton: View {
         .environment(PreviewFixtures.journal())
         .environment(PreviewFixtures.battery())
         .environment(PreviewFixtures.teas())
+        .environment(LifeModel(container: LifePersistence.makeContainer(inMemory: true), isLive: false))
         .preferredColorScheme(.dark)
 }
 #endif

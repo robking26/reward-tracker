@@ -13,6 +13,7 @@ struct FitnessVaultApp: App {
     @State private var journal: JournalModel
     @State private var battery = LifeBatteryModel()
     @State private var teas: TeaModel
+    @State private var life: LifeModel
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -24,12 +25,9 @@ struct FitnessVaultApp: App {
         let training = TrainingModel(container: container)
         _training = State(initialValue: training)
         _kitchen = State(initialValue: KitchenModel(container: container, restartOn: KitchenModel.robsFirstMonday))
-        // A missed home routine halves that day's earnings; changes re-apply straight away.
+        // Routines no longer cost money: the money vault is retired (its history is kept, nothing is sent to the bank).
         let routines = RoutineModel(container: container)
-        model.routinePenalty = { routines.isPenalised($0) }
-        routines.onChange = { model.applyRoutineChanges() }
         _routines = State(initialValue: routines)
-        _journal = State(initialValue: JournalModel(container: container))
         // Demo mode shows a sample week instead of your calendars.
         let planner = model.settings.demoMode
             ? PlannerModel(calendarService: DemoCalendarService(), location: FixedLocationService(nil),
@@ -42,6 +40,14 @@ struct FitnessVaultApp: App {
         let teas = TeaModel()
         _teas = State(initialValue: teas)
         routines.teaPrep = { teas.slowCookerPrep(on: $0) }
+        // 75 Hard: habits, rings, points and the Life Reset, in the App Group store the widget shares.
+        let life = LifeModel(container: LifePersistence.makeContainer())
+        life.healthMetrics = { day in model.metricsByDay[day] }
+        life.kneeStatus = { training.kneeStatus }
+        let journal = JournalModel(container: container)
+        _journal = State(initialValue: journal)
+        life.journaled = { !journal.entries(on: $0).isEmpty }
+        _life = State(initialValue: life)
         // The watch can skip rest or end the workout; the iPhone stays the logger.
         WatchBridge.shared.onCommand = { command in
             switch command {
@@ -62,14 +68,16 @@ struct FitnessVaultApp: App {
                 .environment(journal)
                 .environment(battery)
                 .environment(teas)
+                .environment(life)
                 .modelContainer(container)
                 .preferredColorScheme(.dark)
                 .tint(Palette.accent)
                 .task {
-                    kitchen.start()
-                    routines.scheduleReminders()
-                    teas.scheduleReminders()
+                    model.reload()
+                    life.start()
+                    Self.clearRetiredReminders()
                     await model.start()
+                    life.refresh()
                     BackgroundRefresh.schedule(at: model.nextSettlement)
                 }
                 // While the app is on screen, read Apple Health every minute. Stops as soon as it isn't.
@@ -81,20 +89,17 @@ struct FitnessVaultApp: App {
                         await model.syncHealth()
                     }
                 }
+                // Closes the day's rings straight away when Health data arrives.
+                .onChange(of: model.lastHealthSync) { life.refresh() }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
                 Task {
-                    kitchen.refresh()
                     journal.reload()
-                    await planner.refresh()
-                    routines.refreshSchedule()
-                    routines.scheduleReminders()
-                    PlannerWidgetPublisher.publishDay(planner: planner, routines: routines)
+                    life.refresh()
                     await model.syncHealth()
-                    battery.refresh(model: model, training: training, gymPerWeek: planner.settings.gymPerWeek)
-                    await model.settleIfDue()
+                    life.refresh()
                 }
             case .background:
                 BackgroundRefresh.schedule(at: model.nextSettlement)
@@ -105,6 +110,15 @@ struct FitnessVaultApp: App {
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
             await model.backgroundRefresh()
             await BackgroundRefresh.schedule(at: model.nextSettlement)
+        }
+    }
+}
+
+extension FitnessVaultApp {
+    /// The kitchen, teas and old routines no longer send reminders. Clears any still pending from before.
+    @MainActor static func clearRetiredReminders() {
+        for prefix in ["routine.", "teas.", "kitchen."] {
+            LocalReminderScheduler(prefix: prefix).replace(with: [])
         }
     }
 }

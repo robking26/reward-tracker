@@ -454,11 +454,12 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Vaultality";
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Vaultality reads your calendars, your work Outlook calendar and Becky's shared calendar to build a picture of your day, and adds the suggestions you accept to your own calendar.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Vaultality uses your location while the app is open to work out drive times to the gym, pool and Aldi, and the local forecast.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Vaultality reads steps, workouts, exercise minutes, active energy, swimming distance, flights climbed and body measurements to calculate what you have earned and show your progress.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Vaultality saves gym sessions you track on your Apple Watch to Apple Health.";
+				INFOPLIST_KEY_CFBundleDisplayName = "75 Hard";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "75 Hard reads your calendars, your work Outlook calendar and Becky's shared calendar to build a picture of your day, and adds the suggestions you accept to your own calendar.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "75 Hard uses your location while the app is open to work out drive times to the gym, pool and Aldi, and the local forecast.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "75 Hard uses the camera for your daily progress photo. Photos stay private inside the app.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "75 Hard reads steps, workouts, exercise minutes, active energy, swimming distance, flights climbed and body measurements to fill your rings and show your progress.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "75 Hard saves gym sessions you track on your Apple Watch to Apple Health.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
@@ -490,11 +491,12 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Vaultality";
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Vaultality reads your calendars, your work Outlook calendar and Becky's shared calendar to build a picture of your day, and adds the suggestions you accept to your own calendar.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Vaultality uses your location while the app is open to work out drive times to the gym, pool and Aldi, and the local forecast.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Vaultality reads steps, workouts, exercise minutes, active energy, swimming distance, flights climbed and body measurements to calculate what you have earned and show your progress.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Vaultality saves gym sessions you track on your Apple Watch to Apple Health.";
+				INFOPLIST_KEY_CFBundleDisplayName = "75 Hard";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "75 Hard reads your calendars, your work Outlook calendar and Becky's shared calendar to build a picture of your day, and adds the suggestions you accept to your own calendar.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "75 Hard uses your location while the app is open to work out drive times to the gym, pool and Aldi, and the local forecast.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "75 Hard uses the camera for your daily progress photo. Photos stay private inside the app.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "75 Hard reads steps, workouts, exercise minutes, active energy, swimming distance, flights climbed and body measurements to fill your rings and show your progress.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "75 Hard saves gym sessions you track on your Apple Watch to Apple Health.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
@@ -559,7 +561,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/FitnessVaultWidget-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Vaultality";
+				INFOPLIST_KEY_CFBundleDisplayName = "75 Hard";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -587,7 +589,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/FitnessVaultWidget-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Vaultality";
+				INFOPLIST_KEY_CFBundleDisplayName = "75 Hard";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -615,7 +617,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/FitnessVaultWatch-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Vaultality";
+				INFOPLIST_KEY_CFBundleDisplayName = "75 Hard";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -643,7 +645,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/FitnessVaultWatch-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Vaultality";
+				INFOPLIST_KEY_CFBundleDisplayName = "75 Hard";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

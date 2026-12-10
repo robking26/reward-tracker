@@ -523,7 +523,7 @@ struct PhotosCard: View {
                 .accessibilityLabel("Add a progress photo")
             }
             if photos.isEmpty {
-                Text("Weekly photos show change the scales miss. They're kept privately inside Vaultality on this iPhone, never in your photo library or shared anywhere.")
+                Text("Weekly photos show change the scales miss. They're kept privately inside the app on this iPhone, never in your photo library or shared anywhere.")
                     .font(.footnote)
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

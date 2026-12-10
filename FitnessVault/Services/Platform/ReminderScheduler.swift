@@ -39,7 +39,7 @@ final class LocalReminderScheduler: ReminderScheduling {
             center.removePendingNotificationRequests(withIdentifiers: ours)
             for item in plan {
                 let content = UNMutableNotificationContent()
-                content.title = "Vaultality"
+                content.title = "75 Hard"
                 content.body = item.body
                 content.sound = item.isDiscreet ? nil : .default
                 content.interruptionLevel = item.isDiscreet ? .passive : .active
