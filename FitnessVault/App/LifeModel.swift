@@ -17,6 +17,10 @@ final class LifeModel {
     @ObservationIgnored var healthMetrics: (DayKey) -> DailyMetrics? = { _ in nil }
     @ObservationIgnored var kneeStatus: () -> KneeStatus = { .settled }
     @ObservationIgnored var journaled: (DayKey) -> Bool = { _ in false }
+    /// Finished gym sessions on a day, from the training log.
+    @ObservationIgnored var gymWorkouts: (DayKey) -> [WorkoutEntry] = { _ in [] }
+    /// Workouts read from Apple Health, by day.
+    private(set) var healthWorkouts: [String: [WorkoutEntry]] = [:]
 
     private(set) var state = LifeState()
     private(set) var forecasts: [ProjectForecast] = []
@@ -160,6 +164,7 @@ final class LifeModel {
         let calendar = timeline.calendarLevel(on: today)
         guard let used = snapshots[today.description]?.levelIndex, used < calendar.index else { return nil }
         if state.progressionPaused { return "Progression is paused. Staying at this level." }
+        if kneeStatus() == .flare { return "Your IT band flared up, so the targets drop back a level until it settles." }
         if kneeStatus() != .settled { return "Your IT band isn't settled, so the targets stay where they are." }
         return "Last week wasn't consistent enough to step up yet. Same targets for now."
     }
@@ -195,8 +200,14 @@ final class LifeModel {
         let manualSteps = sums["steps"] ?? 0
         result["steps"] = HabitProgress(value: max(Double(metrics?.steps ?? 0), manualSteps), hasData: metrics != nil || manualSteps > 0)
         let manualMinutes = sums["exercise"] ?? 0
-        result["exercise"] = HabitProgress(value: max(Double(metrics?.exerciseSeconds ?? 0) / 60, manualMinutes),
-                                           hasData: metrics != nil || manualMinutes > 0)
+        let sessions = workouts(on: day)
+        if habits(on: day).first(where: { $0.id == "exercise" })?.kind == .workouts {
+            result["exercise"] = HabitProgress(value: Double(WorkoutMerge.qualifying(sessions).count))
+        } else {
+            let logged = WorkoutMerge.activeMinutes(sessions)
+            result["exercise"] = HabitProgress(value: max(Double(metrics?.exerciseSeconds ?? 0) / 60, manualMinutes, logged),
+                                               hasData: metrics != nil || manualMinutes > 0 || logged > 0)
+        }
         if photoDays.contains(key) { result["photo"] = HabitProgress(value: max(1, sums["photo"] ?? 0)) }
         if journaled(day) { result["journal"] = HabitProgress(value: max(1, sums["journal"] ?? 0)) }
         return result
@@ -546,6 +557,81 @@ final class LifeModel {
         saveState()
         scheduleChanged(today)
     }
+
+    // MARK: Train
+
+    /// Every workout on a day from Apple Health, the gym log, runs, swims and anything added by hand, with duplicates merged.
+    func workouts(on day: DayKey) -> [WorkoutEntry] {
+        WorkoutMerge.merge((healthWorkouts[day.description] ?? []) + gymWorkouts(day) + state.train.workouts(on: day))
+    }
+
+    func qualifyingWorkouts(on day: DayKey) -> [WorkoutEntry] { WorkoutMerge.qualifying(workouts(on: day)) }
+
+    /// Replaces Apple Health's workouts for the days read.
+    func setHealthWorkouts(_ list: [WorkoutEntry], from start: DayKey, through end: DayKey) {
+        var updated = healthWorkouts
+        for day in start.through(end) { updated[day.description] = [] }
+        for entry in list { updated[DayKey(entry.start, calendar: London.calendar).description, default: []].append(entry) }
+        guard updated != healthWorkouts else { return }
+        healthWorkouts = updated
+        if started { publishWidget() }
+    }
+
+    /// A gym session finished or was removed.
+    func trainingChanged() {
+        if started { publishWidget() }
+    }
+
+    private func updateTrain(_ change: (inout TrainLog) -> Void) {
+        change(&state.train)
+        saveState()
+        if started { publishWidget() }
+    }
+
+    var couchTo5K: CouchTo5KState { state.train.couchTo5K }
+
+    func logRun(_ entry: RunLogEntry) { updateTrain { $0.couchTo5K.log.append(entry) } }
+    func advanceCouchTo5K() { updateTrain { CouchTo5KRules.advance(&$0.couchTo5K, now: now()) } }
+    func repeatCouchTo5KWeek() { updateTrain { CouchTo5KRules.repeatWeek(&$0.couchTo5K, now: now()) } }
+    func goBackCouchTo5KWeek() { updateTrain { CouchTo5KRules.goBack(&$0.couchTo5K, now: now()) } }
+    func deleteRun(_ id: UUID) { updateTrain { $0.couchTo5K.log.removeAll { $0.id == id } } }
+
+    var rehabExercises: [RehabExercise] { state.train.rehab.filter { !$0.archived } }
+    var rehabDueToday: [RehabExercise] { RehabRules.due(state.train.rehab, on: today, state.train.rehabDone) }
+    func rehabDoneToday(_ exercise: RehabExercise) -> Int { RehabRules.doneCount(exercise, on: today, state.train.rehabDone) }
+
+    func saveRehab(_ exercise: RehabExercise) {
+        updateTrain { log in
+            if let index = log.rehab.firstIndex(where: { $0.id == exercise.id }) { log.rehab[index] = exercise } else { log.rehab.append(exercise) }
+        }
+    }
+
+    func archiveRehab(_ exercise: RehabExercise) {
+        updateTrain { log in
+            if let index = log.rehab.firstIndex(where: { $0.id == exercise.id }) { log.rehab[index].archived = true }
+        }
+    }
+
+    /// Marks one round done, or, if today's rounds are all done, takes the last one back off.
+    func toggleRehab(_ exercise: RehabExercise) {
+        let day = today
+        let due = RehabRules.isDue(exercise, on: day, state.train.rehabDone)
+        updateTrain { log in
+            if due {
+                log.rehabDone.append(RehabCompletion(exerciseID: exercise.id, day: day.description, at: now()))
+            } else if let index = log.rehabDone.lastIndex(where: { $0.exerciseID == exercise.id && $0.day == day.description }) {
+                log.rehabDone.remove(at: index)
+            }
+        }
+    }
+
+    var swimLog: [SwimLogEntry] { state.train.swims.sorted { $0.date > $1.date } }
+    func logSwim(_ swim: SwimLogEntry) { updateTrain { $0.swims.append(swim) } }
+    func deleteSwim(_ id: UUID) { updateTrain { $0.swims.removeAll { $0.id == id } } }
+
+    var manualWorkouts: [ManualWorkout] { state.train.manual.sorted { $0.start > $1.start } }
+    func addWorkout(_ workout: ManualWorkout) { updateTrain { $0.manual.append(workout) } }
+    func deleteWorkout(_ id: UUID) { updateTrain { $0.manual.removeAll { $0.id == id } } }
 
     // MARK: Widget
 

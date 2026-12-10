@@ -26,11 +26,14 @@ struct WorkoutFlowView: View {
 
 /// The three-day programme, the optional extra, or knee rehab on its own.
 enum SessionChoice: String, CaseIterable, Identifiable {
-    case push, pull, legs, extra, rehab
+    case session1, session2, session3, push, pull, legs, extra, rehab
 
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .session1: "Session 1"
+        case .session2: "Session 2"
+        case .session3: "Session 3"
         case .push: "Push"
         case .pull: "Pull"
         case .legs: "Legs"
@@ -40,6 +43,9 @@ enum SessionChoice: String, CaseIterable, Identifiable {
     }
     var subtitle: String {
         switch self {
+        case .session1: "Chest, back, quads"
+        case .session2: "Shoulders, back, hamstrings"
+        case .session3: "Fly, pulldown, squat"
         case .push: "Chest day"
         case .pull: "Back day"
         case .legs: "Squat day"
@@ -49,6 +55,7 @@ enum SessionChoice: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
+        case .session1, .session2, .session3: "figure.strengthtraining.functional"
         case .push: "figure.strengthtraining.traditional"
         case .pull: "figure.rower"
         case .legs: "figure.step.training"
@@ -58,6 +65,9 @@ enum SessionChoice: String, CaseIterable, Identifiable {
     }
     var tint: Color {
         switch self {
+        case .session1: Palette.accent
+        case .session2: Palette.frost
+        case .session3: Palette.kitchen
         case .push: Palette.accent
         case .pull: Palette.frost
         case .legs: Palette.kitchen
@@ -67,6 +77,9 @@ enum SessionChoice: String, CaseIterable, Identifiable {
     }
     var focus: TrainingFocus? {
         switch self {
+        case .session1: .session1
+        case .session2: .session2
+        case .session3: .session3
         case .push: .push
         case .pull: .pull
         case .legs: .legs
@@ -81,6 +94,9 @@ enum SessionChoice: String, CaseIterable, Identifiable {
         case .legs, .lower: self = .legs
         case .extra: self = .extra
         case .push, .upper: self = .push
+        case .session1: self = .session1
+        case .session2: self = .session2
+        case .session3: self = .session3
         }
     }
 }
@@ -89,7 +105,7 @@ struct WorkoutSetupView: View {
     @Environment(TrainingModel.self) private var training
     var startWithRehab = false
     var onCancel: () -> Void
-    @State private var choice: SessionChoice = .push
+    @State private var choice: SessionChoice = .session1
     @State private var minutes = 90
     /// Knee rehab is in the morning routine now; plans no longer include it.
     private let rehabFirst = false
@@ -111,8 +127,15 @@ struct WorkoutSetupView: View {
             VStack(alignment: .leading, spacing: Spacing.l) {
                 VStack(spacing: Spacing.s) {
                     HStack(alignment: .top, spacing: Spacing.s) {
-                        ForEach([SessionChoice.push, .pull, .legs]) { option in
+                        ForEach([SessionChoice.session1, .session2, .session3]) { option in
                             SessionOptionCard(option: option, selected: option == choice) {
+                                withAnimation(.snappy) { choice = option }
+                            }
+                        }
+                    }
+                    HStack(alignment: .top, spacing: Spacing.s) {
+                        ForEach([SessionChoice.push, .pull, .legs]) { option in
+                            SessionOptionCard(option: option, selected: option == choice, compact: true) {
                                 withAnimation(.snappy) { choice = option }
                             }
                         }
@@ -126,7 +149,9 @@ struct WorkoutSetupView: View {
                     }
                 }
 
-                if choice != .rehab {
+                if choice.focus?.isFullBody == true {
+                    ReturnLevelCard()
+                } else if choice != .rehab {
                     VStack(alignment: .leading, spacing: Spacing.s) {
                         Text("Time in the gym")
                             .font(.subheadline.weight(.semibold))

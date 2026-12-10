@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The Gym tab: the week at a glance, the next session, knee rehab, and progress.
-/// Money comes from Apple Health, so a logged session earns through its strength minutes, not here.
+/// The Train tab: today's workouts, your next full-body session at your return-to-gym level, the IT band,
+/// Couch to 5K, physio rehab, swims, and progress.
 struct GymView: View {
     @Environment(AppModel.self) private var model
     @Environment(TrainingModel.self) private var training
@@ -18,10 +18,13 @@ struct GymView: View {
                 VStack(alignment: .leading, spacing: Spacing.m) {
                     GymWeekStrip()
 
+                    TodayWorkoutsCard()
+
                     if training.isActive {
                         ResumeHero { open(rehab: false) }
                     } else {
                         NextSessionHero { open(rehab: false) }
+                        ReturnLevelCard()
                     }
 
                     if training.needsNextDayKneeCheck {
@@ -32,16 +35,16 @@ struct GymView: View {
                         SavedSessionNote(summary: summary)
                     }
 
-                    HStack(spacing: Spacing.s) {
-                        QuickTile(title: "Knee rehab", subtitle: rehabSubtitle, symbol: "figure.cooldown", tint: Palette.rehab) {
-                            open(rehab: true)
-                        }
-                        .disabled(training.isActive)
-                        QuickTile(title: "Knee check", subtitle: training.kneeStatus.title, symbol: "waveform.path.ecg",
-                                  tint: kneeTint) {
-                            kneeTiming = .general
-                        }
+                    ITBandCard()
+                    RehabCard()
+                    CouchTo5KCard()
+                    SwimLogCard()
+
+                    QuickTile(title: "General mobility", subtitle: "\(rehabSubtitle) · not physio-prescribed",
+                              symbol: "figure.flexibility", tint: Palette.rehab) {
+                        open(rehab: true)
                     }
+                    .disabled(training.isActive)
 
                     GymStatsRow()
 
@@ -58,7 +61,7 @@ struct GymView: View {
                 .padding(.bottom, Spacing.xl)
             }
             .pageBackground()
-            .navigationTitle("Gym")
+            .navigationTitle("Train")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     SettingsToolbarButton(isPresented: $showingSettings)

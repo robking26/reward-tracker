@@ -44,6 +44,7 @@ struct FitnessVaultApp: App {
         let life = LifeModel(container: LifePersistence.makeContainer())
         life.healthMetrics = { day in model.metricsByDay[day] }
         life.kneeStatus = { training.kneeStatus }
+        life.gymWorkouts = { training.workouts(on: $0) }
         let journal = JournalModel(container: container)
         _journal = State(initialValue: journal)
         life.journaled = { !journal.entries(on: $0).isEmpty }
@@ -77,6 +78,7 @@ struct FitnessVaultApp: App {
                     life.start()
                     Self.clearRetiredReminders()
                     await model.start()
+                    await Self.loadWorkouts(model: model, life: life)
                     life.refresh()
                     BackgroundRefresh.schedule(at: model.nextSettlement)
                 }
@@ -90,7 +92,12 @@ struct FitnessVaultApp: App {
                     }
                 }
                 // Closes the day's rings straight away when Health data arrives.
-                .onChange(of: model.lastHealthSync) { life.refresh() }
+                .onChange(of: model.lastHealthSync) {
+                    life.refresh()
+                    Task { await Self.loadWorkouts(model: model, life: life) }
+                }
+                // A finished gym session counts towards today's workouts straight away.
+                .onChange(of: training.isActive) { life.trainingChanged() }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -115,6 +122,14 @@ struct FitnessVaultApp: App {
 }
 
 extension FitnessVaultApp {
+    /// Workouts of every type from Apple Health for the last fortnight, for the 75 Hard workout count.
+    @MainActor static func loadWorkouts(model: AppModel, life: LifeModel) async {
+        let end = life.today
+        let start = end.plus(-14)
+        guard let list = try? await model.health.workouts(from: start, through: end) else { return }
+        life.setHealthWorkouts(list, from: start, through: end)
+    }
+
     /// The kitchen, teas and old routines no longer send reminders. Clears any still pending from before.
     @MainActor static func clearRetiredReminders() {
         for prefix in ["routine.", "teas.", "kitchen."] {

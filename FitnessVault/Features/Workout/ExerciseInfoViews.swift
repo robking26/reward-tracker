@@ -2,9 +2,17 @@ import SwiftUI
 
 /// The start and finish positions of an exercise, from the public-domain Free Exercise DB, bundled in the app.
 enum FormDemo {
+    /// Close variations that share another exercise's photos.
+    static let sharedFrames: [String: String] = [
+        "inclineFly": "cableFly", "machineRow": "seatedCableRow", "dumbbellCurl": "hammerCurl",
+        "seatedLateralRaise": "lateralRaise", "closeGripPulldown": "latPulldown", "lowRow": "seatedCableRow",
+        "lyingLegCurl": "legCurl",
+    ]
+
     static func frames(for exerciseID: String) -> [UIImage] {
-        (0...1).compactMap { index in
-            Bundle.main.url(forResource: "form-\(exerciseID)-\(index)", withExtension: "jpg")
+        let source = sharedFrames[exerciseID] ?? exerciseID
+        return (0...1).compactMap { index in
+            Bundle.main.url(forResource: "form-\(source)-\(index)", withExtension: "jpg")
                 .flatMap { UIImage(contentsOfFile: $0.path) }
         }
     }

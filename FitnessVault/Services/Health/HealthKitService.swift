@@ -167,6 +167,31 @@ final class HealthKitService: HealthDataProviding, @unchecked Sendable {
         }
     }
 
+    func workouts(from start: DayKey, through end: DayKey) async throws -> [WorkoutEntry] {
+        guard HKHealthStore.isHealthDataAvailable() else { return [] }
+        let predicate = HKQuery.predicateForSamples(withStart: start.startDate(calendar: calendar),
+                                                    end: end.endDate(calendar: calendar), options: .strictStartDate)
+        let workouts = try await HKSampleQueryDescriptor(predicates: [.workout(predicate)],
+                                                         sortDescriptors: [SortDescriptor(\.startDate)]).result(for: store)
+        return workouts.map { workout in
+            let kind = Self.kind(of: workout.workoutActivityType)
+            return WorkoutEntry(id: workout.uuid.uuidString, kind: kind, start: workout.startDate, end: workout.endDate,
+                                source: .health, title: "\(kind.title) · \(workout.sourceRevision.source.name)")
+        }
+    }
+
+    private static func kind(of type: HKWorkoutActivityType) -> WorkoutKind {
+        switch type {
+        case .walking, .hiking: .walk
+        case .swimming: .swim
+        case .traditionalStrengthTraining, .functionalStrengthTraining, .coreTraining: .strength
+        case .running: .run
+        case .cycling: .cycle
+        case .flexibility, .cooldown, .preparationAndRecovery, .mindAndBody: .rehab
+        default: .other
+        }
+    }
+
     /// Metres covered in a running workout (indoor runs included when the Watch recorded distance).
     private static func runningDistance(of workout: HKWorkout) -> Double {
         let type = HKQuantityType(.distanceWalkingRunning)

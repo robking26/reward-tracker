@@ -35,6 +35,8 @@ enum HabitKind: String, Codable, Sendable {
     case minutes
     /// The daily progress photo.
     case photo
+    /// 75 Hard: separate workouts of 45 minutes or more, counted from Apple Health and what you log.
+    case workouts
 }
 
 enum Ring: String, Codable, Sendable, CaseIterable {
@@ -160,9 +162,14 @@ enum HabitCatalogue {
             if level.secondMinutes > 0 { return "Optional second session: \(level.secondMinutes) min." }
             return nil
         }()
-        add("exercise", "Exercise", "figure.strengthtraining.traditional", .daytime, .minutes, target: minutes, unit: "min",
-            quickAdds: [15, 30, 45], ring: .train, category: .exercise, challengeRule: challenge, suspended: trainingPaused,
-            note: trainNote)
+        if challenge {
+            add("exercise", "Two workouts", "figure.strengthtraining.traditional", .daytime, .workouts, target: 2, unit: "workouts",
+                ring: .train, category: .exercise, challengeRule: true, note: trainNote)
+        } else {
+            add("exercise", "Exercise", "figure.strengthtraining.traditional", .daytime, .minutes, target: minutes, unit: "min",
+                quickAdds: [15, 30, 45], ring: .train, category: .exercise, challengeRule: false, suspended: trainingPaused,
+                note: trainNote)
+        }
         let water = Double(challenge ? settings.challengeWaterMl : settings.prepWaterMl)
         add("water", "Water", "drop", .daytime, .amount, target: water, unit: "ml", quickAdds: [250, 500, 750],
             ring: .habits, category: .water, challengeRule: challenge, suspended: settings.waterSuspended,
@@ -202,7 +209,7 @@ enum Scoring {
         let raw = progress.value / occurrence.target
         switch occurrence.kind {
         case .check, .photo: return raw >= 1 ? 1 : 0
-        case .amount, .steps, .minutes: return min(1, max(0, raw))
+        case .amount, .steps, .minutes, .workouts: return min(1, max(0, raw))
         }
     }
 
@@ -267,6 +274,7 @@ enum Scoring {
             if progress?.hasData == false { return "No data from Apple Health yet" }
             return "\(Int(left).formatted()) steps to go"
         case .minutes: return "\(Int(left.rounded(.up))) min to go"
+        case .workouts: return left <= 1 ? "1 more workout of 45 min" : "\(Int(left)) workouts of 45 min to go"
         case .amount:
             if occurrence.unit == "ml" { return left >= 1000 ? String(format: "%.1f l to go", left / 1000) : "\(Int(left)) ml to go" }
             return "\(Int(left.rounded(.up))) \(occurrence.unit) to go"

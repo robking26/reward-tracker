@@ -251,6 +251,13 @@ enum ReadinessGate {
     static func decide(calendarIndex: Int, previousIndex: Int?, lastWeekCompletion: Double?,
                        knee: KneeStatus, paused: Bool) -> Decision {
         guard let previous = previousIndex else { return Decision(index: calendarIndex) }
+        // A flare (moderate or worse) drops back to the last tolerated level: one below the calendar's, or lower
+        // if you were already being held there. It doesn't keep falling day after day.
+        if knee == .flare {
+            let index = max(0, min(previous, calendarIndex - 1))
+            return Decision(index: min(index, calendarIndex),
+                            reason: "Your IT band flared up, so the targets drop back a level until it settles.")
+        }
         if calendarIndex <= previous { return Decision(index: calendarIndex) }
         if paused { return Decision(index: previous, reason: "Progression is paused. Staying at this level.") }
         if knee != .settled {

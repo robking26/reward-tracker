@@ -22,6 +22,10 @@ final class TrainingModel {
     private(set) var lastAdvice: String? = nil
     /// The last finished session, for the Gym tab's "saved" note.
     private(set) var lastSummary: Summary? = nil
+    /// How far back into Sessions 1–3 you are. Starts at level 1: no gym since May 2026.
+    private(set) var returnLevel: ReturnLevel = .reintroduce
+    /// Bumped when check-ins change, so views showing the IT band status refresh.
+    private(set) var symptomRevision = 0
 
     init(container: ModelContainer, restAlerts: RestAlerting? = nil, defaults: UserDefaults = .standard,
          calendar: Calendar = .current, now: @escaping () -> Date = { .now }) {
@@ -31,6 +35,7 @@ final class TrainingModel {
         self.defaults = defaults
         self.calendar = calendar
         self.now = now
+        returnLevel = ReturnLevel(rawValue: defaults.integer(forKey: Self.returnLevelKey)) ?? .reintroduce
         restoreActiveSession()
     }
 
@@ -64,22 +69,50 @@ final class TrainingModel {
 
     // MARK: Planning
 
-    var kneeStatus: KneeStatus { KneeRules.status(symptomLogs().map(\.entry), now: now()) }
+    var kneeStatus: KneeStatus {
+        _ = symptomRevision
+        return KneeRules.status(symptomLogs().map(\.entry), now: now())
+    }
 
-    /// The next session in the Push → Pull → Legs rotation, after the last one you finished; arms and core is
-    /// optional and never suggested. A title can name the session ("push", "pull", "legs", "arms").
+    /// The next of your full-body Sessions 1, 2 and 3, after the last one you finished. Push, pull, legs and the
+    /// functional day are still there to pick, but don't move the programme on. A title can name a session.
     func suggestedFocus(for title: String?) -> (TrainingFocus, Int) {
         if let title {
-            let named: [(String, TrainingFocus)] = [("push", .push), ("pull", .pull), ("leg", .legs), ("arm", .extra)]
+            let named: [(String, TrainingFocus)] = [("session 1", .session1), ("session 2", .session2), ("session 3", .session3),
+                                                    ("push", .push), ("pull", .pull), ("leg", .legs), ("arm", .extra)]
             for (word, focus) in named where title.localizedCaseInsensitiveContains(word) {
                 return (focus, 0)
             }
         }
         let finished = sessions().filter { !$0.isActive && $0.endedAt != nil }
-        let last = finished.last { TrainingFocus.rotation.contains($0.focus) && !$0.isRehabOnly }?.focus
-        let rotation = TrainingFocus.rotation
-        guard let last, let index = rotation.firstIndex(of: last) else { return (.push, 0) }
-        return (rotation[(index + 1) % rotation.count], 0)
+        let programme = TrainingFocus.programme
+        let last = finished.last { programme.contains($0.focus) && !$0.isRehabOnly }?.focus
+        guard let last, let index = programme.firstIndex(of: last) else { return (.session1, 0) }
+        return (programme[(index + 1) % programme.count], 0)
+    }
+
+    // MARK: Return to the gym
+
+    private static let returnLevelKey = "training.returnLevel"
+    private static let returnLevelSinceKey = "training.returnLevelSince"
+
+    /// Finished full-body sessions since you moved to the current level.
+    var sessionsAtLevel: [WorkoutSession] {
+        let since = defaults.object(forKey: Self.returnLevelSinceKey) as? Date ?? .distantPast
+        return sessions().filter { $0.endedAt != nil && $0.focus.isFullBody && $0.startedAt >= since }
+    }
+
+    var levelSuggestion: ReturnRules.Suggestion {
+        let recent = sessionsAtLevel.suffix(3)
+        let pain = recent.contains { session in logs(for: session).contains(where: \.pain) }
+        return ReturnRules.suggestion(level: returnLevel, sessionsAtLevel: sessionsAtLevel.count, painInRecent: pain, knee: kneeStatus)
+    }
+
+    /// Moving up is always your choice; moving down is always allowed.
+    func setReturnLevel(_ level: ReturnLevel) {
+        returnLevel = level
+        defaults.set(level.rawValue, forKey: Self.returnLevelKey)
+        defaults.set(now(), forKey: Self.returnLevelSinceKey)
     }
 
     func makePlan(focus: TrainingFocus, variant: Int, availableMinutes: Int, rehabFirst: Bool) -> WorkoutPlan {
@@ -90,7 +123,7 @@ final class TrainingModel {
             decisions[exercise.id] = Progression.decide(exercise, history: history, knee: knee)
         }
         return ProgramGenerator.plan(ProgramInput(focus: focus, variant: variant, availableMinutes: availableMinutes,
-                                                  rehabFirst: rehabFirst, knee: knee, weights: decisions))
+                                                  rehabFirst: rehabFirst, knee: knee, weights: decisions, level: returnLevel))
     }
 
     /// The knee rehab block on its own, for days without the gym (R1–R2).
@@ -303,13 +336,33 @@ final class TrainingModel {
     }
 
     @discardableResult
-    func logSymptom(timing: SymptomTiming, pain: Int, swelling: Bool, sharp: Bool, note: String? = nil) -> String {
-        let log = SymptomLog(date: now(), timing: timing, pain: pain, swelling: swelling, sharp: sharp, note: note)
+    func logSymptom(timing: SymptomTiming, pain: Int, swelling: Bool, sharp: Bool, note: String? = nil,
+                    location: String? = nil, increasedAfterActivity: Bool = false, walkingAffected: Bool = false) -> String {
+        let log = SymptomLog(date: now(), timing: timing, pain: pain, swelling: swelling, sharp: sharp, note: note,
+                             location: location, increasedAfterActivity: increasedAfterActivity, walkingAffected: walkingAffected)
         context.insert(log)
         save()
+        symptomRevision += 1
         let advice = KneeRules.advice(for: log.entry)
         lastAdvice = advice
         return advice
+    }
+
+    /// Persistent or worsening IT band symptoms, if any: always "stop what aggravates it and get it assessed".
+    var persistentConcern: String? {
+        _ = symptomRevision
+        return KneeRules.persistentConcern(symptomLogs().map(\.entry), now: now())
+    }
+
+    var lastCheckIn: SymptomLog? { symptomLogs().last }
+
+    /// Finished gym sessions on a day, as workouts to merge with Apple Health.
+    func workouts(on day: DayKey) -> [WorkoutEntry] {
+        sessions().compactMap { session -> WorkoutEntry? in
+            guard session.day == day.description, let end = session.endedAt, end > session.startedAt else { return nil }
+            return WorkoutEntry(id: "gym-\(session.id.uuidString)", kind: session.isRehabOnly ? .rehab : .strength,
+                                start: session.startedAt, end: end, source: .gym, title: session.plan?.title ?? "Gym session")
+        }
     }
 
     // MARK: Store

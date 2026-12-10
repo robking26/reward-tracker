@@ -146,10 +146,10 @@ final class TrainingModelTests: XCTestCase {
         XCTAssertEqual(relaunched.setsDone, 1)
     }
 
-    func testSessionsRotatePushPullLegs() {
+    func testSuggestsYourFullBodySessionsInTurn() {
         let h = make(at: at(17, 30))
-        XCTAssertEqual(h.training.suggestedFocus(for: nil).0, .push, "Starts with push")
-        for (offset, expectedNext) in [(0, TrainingFocus.pull), (1, .legs), (2, .push)] {
+        XCTAssertEqual(h.training.suggestedFocus(for: nil).0, .session1, "Starts with Session 1")
+        for (offset, expectedNext) in [(0, TrainingFocus.session2), (1, .session3), (2, .session1)] {
             h.clock.date = at(17, day: monday.adding(days: offset, calendar: london))
             let focus = h.training.suggestedFocus(for: nil).0
             h.training.start(h.training.makePlan(focus: focus, variant: 0, availableMinutes: 90, rehabFirst: true))
@@ -158,13 +158,54 @@ final class TrainingModelTests: XCTestCase {
             XCTAssertEqual(h.training.suggestedFocus(for: nil).0, expectedNext)
         }
 
-        // The optional session and rehab on its own don't move the rotation on.
-        h.training.start(h.training.makePlan(focus: .extra, variant: 0, availableMinutes: 90, rehabFirst: true))
+        // Other sessions and rehab on its own don't move the programme on.
+        h.training.start(h.training.makePlan(focus: .push, variant: 0, availableMinutes: 90, rehabFirst: true))
         h.training.end()
         h.training.start(h.training.makeRehabPlan())
         h.training.end()
-        XCTAssertEqual(h.training.suggestedFocus(for: nil).0, .push)
+        XCTAssertEqual(h.training.suggestedFocus(for: nil).0, .session1)
         XCTAssertEqual(h.training.suggestedFocus(for: "Leg day").0, .legs)
+        XCTAssertEqual(h.training.suggestedFocus(for: "Session 3").0, .session3)
+    }
+
+    func testReturnLevelStartsAtOneAndOnlyMovesUpWhenChosen() {
+        let h = make(at: at(17, 30))
+        XCTAssertEqual(h.training.returnLevel, .reintroduce)
+        let plan = h.training.makePlan(focus: .session1, variant: 0, availableMinutes: 90, rehabFirst: false)
+        XCTAssertTrue(plan.exercises.allSatisfy { $0.sets == 1 }, "Level 1: one working set each")
+        XCTAssertFalse(h.training.levelSuggestion.ready)
+
+        for offset in 0..<3 {
+            h.clock.date = at(17, day: monday.adding(days: offset, calendar: london))
+            h.training.start(h.training.makePlan(focus: .session1, variant: 0, availableMinutes: 90, rehabFirst: false))
+            h.training.logSet(weight: 20, reps: 8)
+            h.training.end()
+        }
+        XCTAssertTrue(h.training.levelSuggestion.ready, "Three comfortable sessions")
+        XCTAssertEqual(h.training.returnLevel, .reintroduce, "Never moves up by itself")
+        h.training.setReturnLevel(.rebuild)
+        XCTAssertEqual(h.training.returnLevel, .rebuild)
+        XCTAssertFalse(h.training.levelSuggestion.ready, "Counting starts again at the new level")
+    }
+
+    func testFinishedSessionsBecomeWorkouts() {
+        let h = make(at: at(17, 30))
+        h.training.start(h.training.makePlan(focus: .session2, variant: 0, availableMinutes: 90, rehabFirst: false))
+        h.clock.date = at(18, 20)
+        h.training.end()
+        let workouts = h.training.workouts(on: monday)
+        XCTAssertEqual(workouts.count, 1)
+        XCTAssertEqual(workouts.first?.kind, .strength)
+        XCTAssertEqual(workouts.first?.minutes ?? 0, 50, accuracy: 0.01)
+    }
+
+    func testCheckInFlagsFeedTheStatus() {
+        let h = make(at: at(9))
+        XCTAssertEqual(h.training.kneeStatus, .settled)
+        h.training.logSymptom(timing: .general, pain: 1, swelling: false, sharp: false, increasedAfterActivity: true)
+        XCTAssertEqual(h.training.kneeStatus, .irritable, "Worse after activity holds things")
+        h.training.logSymptom(timing: .general, pain: 1, swelling: false, sharp: false, walkingAffected: true)
+        XCTAssertEqual(h.training.kneeStatus, .flare, "Walking affected is a flare")
     }
 
     func testKneeRehabOnlySession() {

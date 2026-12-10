@@ -5,9 +5,15 @@ import Foundation
 enum TrainingFocus: String, Codable, CaseIterable, Sendable {
     case push, pull, legs, extra
     case upper, lower
+    /// Your three full-body sessions: the long-term programme.
+    case session1, session2, session3
 
-    /// The weekly rotation.
+    /// The earlier push, pull, legs split, still available as other sessions.
     static let rotation: [TrainingFocus] = [.push, .pull, .legs]
+    /// The programme the app suggests: Sessions 1, 2 and 3 in turn.
+    static let programme: [TrainingFocus] = [.session1, .session2, .session3]
+
+    var isFullBody: Bool { Self.programme.contains(self) }
 
     var title: String {
         switch self {
@@ -17,17 +23,21 @@ enum TrainingFocus: String, Codable, CaseIterable, Sendable {
         case .extra: "Functional and swim"
         case .upper: "Upper body"
         case .lower: "Lower body"
+        case .session1: "Session 1"
+        case .session2: "Session 2"
+        case .session3: "Session 3"
         }
     }
 
     /// Sessions that load the knee: they get the full rehab block and the next-morning knee check.
-    var loadsLegs: Bool { self == .legs || self == .lower }
+    /// All three full-body sessions include leg work.
+    var loadsLegs: Bool { self == .legs || self == .lower || isFullBody }
 
     /// The session's rules, from the programme.
     var sessionNote: String? {
         switch self {
         case .extra: "Optional and shorter: full-body carries, hinge, push and pull, then a core circuit, then a swim. Nothing heavy through the knee."
-        case .push, .pull, .legs, .upper, .lower: nil
+        case .push, .pull, .legs, .upper, .lower, .session1, .session2, .session3: nil
         }
     }
 }
@@ -100,7 +110,9 @@ enum ExerciseLibrary {
                  restSeconds: rest, kneeLoad: knee, unit: unit, alternatives: alternatives, cue: cue)
     }
 
-    static let all: [Exercise] = [
+    static let all: [Exercise] = core + fullBodyExtras
+
+    private static let core: [Exercise] = [
         // Upper body (brief's table)
         lift("inclineDBBench", "Incline dumbbell bench", .main, "Dumbbells", warm: 12, start: 16, perSide: true, increment: 2,
              rest: 90, alternatives: ["flatDBBench", "chestPressMachine", "inclineMachinePress", "pushUp"]),
@@ -261,6 +273,26 @@ enum ExerciseLibrary {
              minReps: 12, rest: 30, unit: .repsEachSide, alternatives: ["sideLyingAbduction", "bandedLateralWalk"]),
     ]
     // swiftlint:enable function_parameter_count
+
+    /// Exercises added for your full-body Sessions 1–3.
+    static let fullBodyExtras: [Exercise] = [
+        lift("inclineFly", "Incline dumbbell fly", .accessory, "Dumbbells", warm: nil, start: nil, perSide: true, increment: 2,
+             reps: 12, minReps: 10, rest: 75, alternatives: ["cableFly", "pecDeck"],
+             cue: "Soft elbows, slow on the way down, stop at a comfortable stretch."),
+        lift("machineRow", "Chest-supported row", .main, "Machine", warm: nil, start: nil, increment: 2.5, reps: 8, minReps: 6,
+             rest: 90, alternatives: ["seatedCableRow", "dumbbellRow", "bentOverDBRow"], cue: "Chest on the pad, squeeze your shoulder blades."),
+        lift("dumbbellCurl", "Dumbbell biceps curl", .accessory, "Dumbbells", warm: nil, start: nil, perSide: true, increment: 2,
+             reps: 12, minReps: 10, rest: 60, alternatives: ["hammerCurl", "cableCurl", "machineCurl"]),
+        lift("seatedLateralRaise", "Seated lateral raise", .accessory, "Dumbbells", warm: nil, start: nil, perSide: true,
+             increment: 1, reps: 12, minReps: 10, rest: 60, alternatives: ["lateralRaise", "cableLateralRaise"],
+             cue: "Sit tall, lead with the elbows, no swinging."),
+        lift("closeGripPulldown", "Close-grip pulldown", .main, "Machine", warm: nil, start: nil, increment: 2.5, reps: 8,
+             minReps: 6, rest: 90, alternatives: ["latPulldown", "assistedPullUp", "seatedCableRow"]),
+        lift("lowRow", "Low cable row", .main, "Cable", warm: nil, start: nil, increment: 2.5, reps: 8, minReps: 6, rest: 90,
+             alternatives: ["seatedCableRow", "machineRow", "dumbbellRow"]),
+        lift("lyingLegCurl", "Lying hamstring curl", .accessory, "Machine", warm: nil, start: nil, increment: 2.5, reps: 10,
+             minReps: 8, rest: 75, knee: .low, alternatives: ["legCurl", "romanianDeadlift", "gluteBridge"]),
+    ]
 
     static let byID: [String: Exercise] = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 

@@ -447,7 +447,7 @@ private struct HabitRow: View {
                         .background(Circle().fill(done ? Palette.accent : Color.clear))
                     if done {
                         Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Palette.onAccent)
-                    } else if habit.kind == .amount || habit.kind == .minutes || habit.kind == .steps {
+                    } else if habit.kind == .amount || habit.kind == .minutes || habit.kind == .steps || habit.kind == .workouts {
                         Circle()
                             .trim(from: 0, to: Scoring.fraction(habit, progress))
                             .stroke(Palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
@@ -459,7 +459,7 @@ private struct HabitRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!habit.isCounted || habit.kind == .steps)
+            .disabled(!habit.isCounted || habit.kind == .steps || habit.kind == .workouts)
             .accessibilityLabel(habit.title)
             .accessibilityValue(done ? "Done" : (Scoring.remainingText(habit, progress) ?? "Not done"))
 
@@ -508,6 +508,9 @@ private struct HabitRow: View {
     private func detail(_ progress: HabitProgress?) -> String? {
         if !habit.isCounted { return habit.note }
         switch habit.kind {
+        case .workouts:
+            let value = Int(progress?.value ?? 0)
+            return "\(min(value, Int(habit.target))) / \(Int(habit.target)) workouts" + (habit.note.map { " · \($0)" } ?? "")
         case .amount, .minutes, .steps:
             let value = progress?.value ?? 0
             let shown = habit.unit == "ml" ? "\(Int(value)) / \(Int(habit.target)) ml"
@@ -540,7 +543,7 @@ private struct HabitRow: View {
             if life.isDone(habit) { customAmount = habit } else { life.add(habit.quickAdds.first ?? 1, to: habit) }
         case .check:
             life.toggle(habit)
-        case .steps:
+        case .steps, .workouts:
             break
         }
     }

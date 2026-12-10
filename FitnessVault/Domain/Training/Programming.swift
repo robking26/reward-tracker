@@ -21,6 +21,12 @@ struct SymptomEntry: Hashable, Sendable {
     var pain: Int
     var swelling: Bool
     var sharp: Bool
+    /// Worse after exercise than before it.
+    var increasedAfterActivity = false
+    /// Normal walking is affected.
+    var walkingAffected = false
+
+    var discomfort: Discomfort { Discomfort(score: pain) }
 }
 
 enum KneeStatus: String, Codable, Sendable {
@@ -44,8 +50,8 @@ enum KneeRules {
     /// The last 72 hours decide the status. Sharp pain or swelling always counts as a flare.
     static func status(_ entries: [SymptomEntry], now: Date) -> KneeStatus {
         let recent = entries.filter { $0.date <= now && now.timeIntervalSince($0.date) <= 72 * 3_600 }
-        if recent.contains(where: { $0.pain >= 6 || $0.swelling || $0.sharp }) { return .flare }
-        if recent.contains(where: { $0.pain >= 3 }) { return .irritable }
+        if recent.contains(where: { $0.pain >= 6 || $0.swelling || $0.sharp || $0.walkingAffected }) { return .flare }
+        if recent.contains(where: { $0.pain >= 3 || $0.increasedAfterActivity }) { return .irritable }
         // Delayed pain matters (O-B): worse the next morning than during the session.
         let sorted = recent.sorted { $0.date < $1.date }
         for (index, entry) in sorted.enumerated() where entry.timing == .nextDay && index > 0 {
@@ -54,12 +60,29 @@ enum KneeRules {
         return .settled
     }
 
+    /// Persistent or worsening symptoms: three or more moderate-or-worse check-ins in two weeks, or the last three
+    /// getting steadily worse. The answer is always to stop what aggravates it and get it assessed.
+    static func persistentConcern(_ entries: [SymptomEntry], now: Date) -> String? {
+        let recent = entries.filter { $0.date <= now && now.timeIntervalSince($0.date) <= 14 * 86_400 }.sorted { $0.date < $1.date }
+        let moderate = recent.filter { $0.discomfort >= .moderate || $0.swelling || $0.sharp || $0.walkingAffected }.count
+        let lastThree = Array(recent.suffix(3))
+        let worsening = lastThree.count == 3 && lastThree[0].pain < lastThree[1].pain && lastThree[1].pain < lastThree[2].pain
+            && lastThree[2].pain >= 3
+        guard moderate >= 3 || worsening else { return nil }
+        return worsening
+            ? "Your IT band has got worse with each check-in. Stop the exercise that aggravates it and get it assessed by a physio or GP."
+            : "Your IT band has been sore for a while. Stop the exercise that aggravates it and get it assessed by a physio or GP. Don't run through it to keep a streak."
+    }
+
     /// Advice for one report. Concerning symptoms always point to professional care; never a diagnosis.
     static func advice(for entry: SymptomEntry) -> String {
+        if entry.walkingAffected {
+            return "If walking is affected, rest it today and swap any training for upper body or a gentle swim. See your physio or GP if it's not better in a day or two."
+        }
         if entry.sharp || entry.swelling || entry.pain >= 6 {
             return "Stop anything that provokes it and rest it today. Sharp pain or swelling needs your physio or GP, especially after the last reinjury. Don't push through it."
         }
-        if entry.pain >= 3 {
+        if entry.pain >= 3 || entry.increasedAfterActivity {
             return "Ease off: lower-body loads stay where they are and the heavy knee work is swapped for gentler options until it settles. Keep doing the rehab that doesn't hurt."
         }
         return entry.timing == .nextDay ? "Good. Normal plan today." : "Fine to carry on. Tell me if it changes."
@@ -116,6 +139,8 @@ struct ProgramInput: Sendable {
     var knee: KneeStatus
     /// Working weight decided by progression, per exercise.
     var weights: [String: ProgressionDecision]
+    /// How far back into the full programme you are. Only used by Sessions 1–3.
+    var level: ReturnLevel = .full
 }
 
 enum ProgramGenerator {
@@ -135,6 +160,7 @@ enum ProgramGenerator {
         case (.upper, _): ["flatDBBench", "latPulldown", "seatedDBShoulderPress", "hammerCurl", "skullCrusher", "trapMachine"]
         case (.lower, 0): ["barbellSquat", "singleLegPress", "cleanAndPress", "plank"]
         case (.lower, _): ["deadlift", "singleLegPress", "cleanAndPress", "cableCrunch"]
+        case (.session1, _), (.session2, _), (.session3, _): FullBodyProgramme.slots(focus).map(\.exerciseID)
         }
     }
 
@@ -164,6 +190,7 @@ enum ProgramGenerator {
     }
 
     static func plan(_ input: ProgramInput) -> WorkoutPlan {
+        if input.focus.isFullBody { return fullBodyPlan(input) }
         var notes: [String] = input.focus.sessionNote.map { [$0] } ?? []
         var main: [PlannedExercise] = []
         let ids = templates(input.focus, variant: input.variant)
@@ -217,6 +244,61 @@ enum ProgramGenerator {
 
         return WorkoutPlan(focus: input.focus, variant: input.variant % 2, exercises: chosen, rehabFirst: input.rehabFirst,
                            estimatedMinutes: total(chosen), notes: notes)
+    }
+
+    /// Sessions 1–3 at your return-to-gym level. The IT band rules are the same as everywhere else: knee-loading
+    /// work is swapped when it isn't settled, and a flare means no leg work at all.
+    static func fullBodyPlan(_ input: ProgramInput) -> WorkoutPlan {
+        let level = input.level
+        var notes = [level.detail]
+        var items: [PlannedExercise] = []
+        let slots = FullBodyProgramme.slots(input.focus)
+        var used = Set(slots.map(\.exerciseID))
+        let limit: KneeLoad = input.knee == .settled ? .high : (input.knee == .irritable ? .low : .none)
+
+        for slot in slots {
+            guard var exercise = ExerciseLibrary.exercise(slot.exerciseID) else { continue }
+            if exercise.kneeLoad > limit {
+                let options = exercise.alternatives.compactMap(ExerciseLibrary.exercise)
+                guard let swap = options.first(where: { $0.kneeLoad <= limit && !used.contains($0.id) }) else {
+                    notes.append("\(exercise.name) left out while your IT band settles.")
+                    continue
+                }
+                notes.append("\(exercise.name) swapped for \(swap.name) while your IT band settles.")
+                used.insert(swap.id)
+                exercise = swap
+            }
+            var item = planned(exercise, input: input)
+            var ranges = slot.ranges
+            if let cap = level.maxSets, ranges.count > cap {
+                // Fewer sets keep the easier, higher-rep end, which suits lighter weights.
+                ranges = Array(ranges.suffix(cap))
+            }
+            item.sets = ranges.count
+            item.targetReps = ranges.first?.upperBound ?? item.targetReps
+            item.supersetWithNext = slot.supersetWithNext
+            item.isOptional = false
+            if item.isValidation {
+                item.weightKg = ReturnRules.scaled(item.weightKg, factor: level.startingWeightFactor, increment: exercise.incrementKg)
+                item.warmUpKg = ReturnRules.scaled(item.warmUpKg, factor: level.startingWeightFactor, increment: exercise.incrementKg)
+            }
+            var detail = "Reps: \(FullBodyProgramme.rangeText(ranges))."
+            if slot.wasToFailure {
+                detail += level == .full ? " Close to failure only if it feels fine." : " Not to failure yet."
+            }
+            item.note = [detail, item.note].compactMap { $0 }.joined(separator: " ")
+            items.append(item)
+        }
+        // A superset whose partner was dropped is just a normal exercise.
+        for index in items.indices where items[index].supersetWithNext && index == items.count - 1 {
+            items[index].supersetWithNext = false
+        }
+
+        if input.knee == .flare {
+            notes.insert("IT band flared up: no leg work today. Upper body only, and book your physio if it's not settling.", at: 0)
+        }
+        return WorkoutPlan(focus: input.focus, variant: 0, exercises: items, rehabFirst: input.rehabFirst,
+                           estimatedMinutes: warmUpMinutes + minutes(items), notes: notes)
     }
 
     /// The full lower-body rehab block on its own, about 12 minutes (R1–R2).

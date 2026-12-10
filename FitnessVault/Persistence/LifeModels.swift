@@ -64,6 +64,7 @@ struct LifeState: Codable, Hashable, Sendable {
     var habitSettings = HabitCatalogue.Settings()
     var challengeStart: DayKey = Timeline.defaultChallengeStart
     var progressionPaused = false
+    var train = TrainLog()
 
     init() {}
 
@@ -78,6 +79,7 @@ struct LifeState: Codable, Hashable, Sendable {
         habitSettings = try c.decodeIfPresent(HabitCatalogue.Settings.self, forKey: .habitSettings) ?? .init()
         challengeStart = try c.decodeIfPresent(DayKey.self, forKey: .challengeStart) ?? Timeline.defaultChallengeStart
         progressionPaused = try c.decodeIfPresent(Bool.self, forKey: .progressionPaused) ?? false
+        train = try c.decodeIfPresent(TrainLog.self, forKey: .train) ?? TrainLog()
     }
 }
 

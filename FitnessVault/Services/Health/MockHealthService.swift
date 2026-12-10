@@ -89,5 +89,26 @@ final class MockHealthService: HealthDataProviding, @unchecked Sendable {
         return result
     }
 
+    /// Demo days: a morning walk most days, and the gym on days with a strength workout.
+    func workouts(from start: DayKey, through end: DayKey) async throws -> [WorkoutEntry] {
+        var result: [WorkoutEntry] = []
+        let today = DayKey(now(), calendar: calendar)
+        var day = start
+        while day <= min(end, today) {
+            let base = day.startDate(calendar: calendar)
+            let reading = Self.reading(for: day, partial: false)
+            if reading.steps > 9_000 {
+                result.append(WorkoutEntry(id: "demo-walk-\(day)", kind: .walk, start: base.addingTimeInterval(7.5 * 3_600),
+                                           end: base.addingTimeInterval(8.3 * 3_600), source: .health, title: "Walk · Demo"))
+            }
+            if !reading.strengthWorkoutIDs.isEmpty {
+                result.append(WorkoutEntry(id: "demo-gym-\(day)", kind: .strength, start: base.addingTimeInterval(18 * 3_600),
+                                           end: base.addingTimeInterval(19 * 3_600), source: .health, title: "Strength · Demo"))
+            }
+            day = day.adding(days: 1, calendar: calendar)
+        }
+        return result
+    }
+
     func startObservingChanges(_ onChange: @escaping @Sendable () async -> Void) {}
 }

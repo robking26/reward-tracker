@@ -179,7 +179,7 @@ final class HabitScoringTests: XCTestCase {
 
     func testRingsDoNotOverflowAndOneWorkoutDoesNotCloseTwo() {
         let list = habits(d(2027, 2, 1))
-        let rings = Scoring.rings(list, ["steps": HabitProgress(value: 30_000), "exercise": HabitProgress(value: 45)])
+        let rings = Scoring.rings(list, ["steps": HabitProgress(value: 30_000), "exercise": HabitProgress(value: 1)])
         XCTAssertEqual(rings[.move], 1)
         XCTAssertEqual(rings[.train] ?? 0, 0.5, accuracy: 0.001)
     }

@@ -51,4 +51,10 @@ protocol HealthDataProviding: AnyObject, Sendable {
     func bodySamples(since start: Date) async throws -> [BodySample]
     /// Swimming workouts since `start`, oldest first.
     func swims(since start: Date) async throws -> [SwimSample]
+    /// Every workout recorded between the two days (inclusive), of any type, for the 75 Hard workout count.
+    func workouts(from start: DayKey, through end: DayKey) async throws -> [WorkoutEntry]
+}
+
+extension HealthDataProviding {
+    func workouts(from start: DayKey, through end: DayKey) async throws -> [WorkoutEntry] { [] }
 }

@@ -80,8 +80,13 @@ final class SymptomLog {
     var sharp: Bool
     var exerciseID: String?
     var note: String?
+    /// Added for the IT band check-in. Optional so existing stores migrate.
+    var location: String?
+    var increasedAfterActivity: Bool?
+    var walkingAffected: Bool?
 
-    init(date: Date, timing: SymptomTiming, pain: Int, swelling: Bool, sharp: Bool, exerciseID: String? = nil, note: String? = nil) {
+    init(date: Date, timing: SymptomTiming, pain: Int, swelling: Bool, sharp: Bool, exerciseID: String? = nil, note: String? = nil,
+         location: String? = nil, increasedAfterActivity: Bool = false, walkingAffected: Bool = false) {
         id = UUID()
         self.date = date
         timingRaw = timing.rawValue
@@ -90,8 +95,14 @@ final class SymptomLog {
         self.sharp = sharp
         self.exerciseID = exerciseID
         self.note = note
+        self.location = location
+        self.increasedAfterActivity = increasedAfterActivity
+        self.walkingAffected = walkingAffected
     }
 
     var timing: SymptomTiming { SymptomTiming(rawValue: timingRaw) ?? .general }
-    var entry: SymptomEntry { SymptomEntry(date: date, timing: timing, pain: pain, swelling: swelling, sharp: sharp) }
+    var entry: SymptomEntry {
+        SymptomEntry(date: date, timing: timing, pain: pain, swelling: swelling, sharp: sharp,
+                     increasedAfterActivity: increasedAfterActivity ?? false, walkingAffected: walkingAffected ?? false)
+    }
 }
