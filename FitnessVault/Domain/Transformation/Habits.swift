@@ -115,6 +115,8 @@ enum HabitCatalogue {
         var challengeWaterMl = 4_000
         /// Set when water is paused on medical advice. Shown as suspended, never as failed.
         var waterSuspended = false
+        /// Weekday of the weekly weigh-in (1 = Sunday, as Calendar counts).
+        var weighInWeekday = 1
 
         init() {}
 
@@ -123,6 +125,7 @@ enum HabitCatalogue {
             prepWaterMl = try c.decodeIfPresent(Int.self, forKey: .prepWaterMl) ?? 2_500
             challengeWaterMl = try c.decodeIfPresent(Int.self, forKey: .challengeWaterMl) ?? 4_000
             waterSuspended = try c.decodeIfPresent(Bool.self, forKey: .waterSuspended) ?? false
+            weighInWeekday = try c.decodeIfPresent(Int.self, forKey: .weighInWeekday) ?? 1
         }
     }
 
@@ -148,6 +151,10 @@ enum HabitCatalogue {
         add("photo", "Progress photo", "camera", .morning, .photo, ring: .habits, category: .photo, challengeRule: challenge)
         add("breakfast", "Eat breakfast", "cup.and.saucer", .morning, category: .nutrition)
         add("groom", "Shave or trim, get dressed properly", "comb", .morning, category: .personalCare, essential: false)
+        if day.weekday == settings.weighInWeekday {
+            add("weigh-in", "Weekly weigh-in", "scalemass", .morning, essential: false,
+                note: "Weight and body fat, before breakfast. Never a condition of a good day.")
+        }
 
         // Daytime
         let illness = schedule.type == .illness

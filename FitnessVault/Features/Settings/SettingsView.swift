@@ -26,6 +26,8 @@ struct SettingsView: View {
                     }
                 }
 
+                PhotoSettingsSection()
+
                 Section("Data") {
                     LabeledContent("Last Health sync", value: MeasureFormat.relative(model.lastHealthSync))
                     Button("Sync Apple Health Now") { Task { await model.syncHealth() } }

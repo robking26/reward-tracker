@@ -45,6 +45,7 @@ struct FitnessVaultApp: App {
         life.healthMetrics = { day in model.metricsByDay[day] }
         life.kneeStatus = { training.kneeStatus }
         life.gymWorkouts = { training.workouts(on: $0) }
+        life.gymDays = { Set(training.sessions().filter { $0.endedAt != nil }.compactMap { DayKey(string: $0.day) }) }
         let journal = JournalModel(container: container)
         _journal = State(initialValue: journal)
         life.journaled = { !journal.entries(on: $0).isEmpty }
@@ -122,12 +123,18 @@ struct FitnessVaultApp: App {
 }
 
 extension FitnessVaultApp {
-    /// Workouts of every type from Apple Health for the last fortnight, for the 75 Hard workout count.
+    /// Workouts of every type from Apple Health for the last fortnight (for the 75 Hard workout count), and weigh-ins.
     @MainActor static func loadWorkouts(model: AppModel, life: LifeModel) async {
         let end = life.today
         let start = end.plus(-14)
-        guard let list = try? await model.health.workouts(from: start, through: end) else { return }
-        life.setHealthWorkouts(list, from: start, through: end)
+        if let list = try? await model.health.workouts(from: start, through: end) {
+            life.setHealthWorkouts(list, from: start, through: end)
+        }
+        // Weigh-ins from smart scales or the Health app, from a month before preparation began.
+        let since = Timeline.prepStart.plus(-30).startDate(calendar: London.calendar)
+        if let samples = try? await model.health.bodySamples(since: since) {
+            life.setHealthBody(samples)
+        }
     }
 
     /// The kitchen, teas and old routines no longer send reminders. Clears any still pending from before.

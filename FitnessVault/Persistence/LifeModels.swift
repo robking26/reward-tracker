@@ -65,6 +65,12 @@ struct LifeState: Codable, Hashable, Sendable {
     var challengeStart: DayKey = Timeline.defaultChallengeStart
     var progressionPaused = false
     var train = TrainLog()
+    /// Weigh-ins you entered or corrected. Apple Health's readings are read fresh, not stored.
+    var body: [BodyEntry] = []
+    var bodySettings = BodySettings()
+    var calories = CalorieProfile()
+    /// Achievement id → the day it was first earned. Once earned, never taken away.
+    var achievements: [String: String] = [:]
 
     init() {}
 
@@ -80,6 +86,10 @@ struct LifeState: Codable, Hashable, Sendable {
         challengeStart = try c.decodeIfPresent(DayKey.self, forKey: .challengeStart) ?? Timeline.defaultChallengeStart
         progressionPaused = try c.decodeIfPresent(Bool.self, forKey: .progressionPaused) ?? false
         train = try c.decodeIfPresent(TrainLog.self, forKey: .train) ?? TrainLog()
+        body = try c.decodeIfPresent([BodyEntry].self, forKey: .body) ?? []
+        bodySettings = try c.decodeIfPresent(BodySettings.self, forKey: .bodySettings) ?? BodySettings()
+        calories = try c.decodeIfPresent(CalorieProfile.self, forKey: .calories) ?? CalorieProfile()
+        achievements = try c.decodeIfPresent([String: String].self, forKey: .achievements) ?? [:]
     }
 }
 

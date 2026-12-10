@@ -11,7 +11,7 @@ struct ChartPoint: Identifiable, Hashable {
 }
 
 /// Quiet chart axes: tertiary labels, faint grid lines, no axis line.
-private struct QuietAxes: ViewModifier {
+struct QuietAxes: ViewModifier {
     func body(content: Content) -> some View {
         content
             .chartXAxis {
@@ -28,12 +28,12 @@ private struct QuietAxes: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func quietAxes() -> some View { modifier(QuietAxes()) }
 }
 
 /// A big number with a smaller unit and a caption, used at the top of progress cards.
-private struct HeadlineValue: View {
+struct HeadlineValue: View {
     let value: String
     var unit: String = ""
     var caption: String? = nil
@@ -64,7 +64,7 @@ private struct HeadlineValue: View {
 }
 
 /// Text for a card with nothing to show yet.
-private struct EmptyCardText: View {
+struct EmptyCardText: View {
     let text: String
 
     var body: some View {
@@ -486,13 +486,31 @@ enum ProgressPhotoStore {
         return urls.filter { $0.pathExtension == "jpg" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
-    static func save(_ data: Data, date: Date = .now) throws -> URL {
+    /// Saves a photo for a view, replacing that day's photo of the same view (a retake).
+    @discardableResult
+    static func saveReplacing(_ data: Data, date: Date, view: PhotoView) throws -> URL {
+        let day = DayKey(date, calendar: London.calendar)
+        for photo in all().compactMap(PhotoRef.parse) where photo.day == day && photo.view == view {
+            delete(photo.url)
+        }
+        return try save(data, date: date, view: view)
+    }
+
+    static var photos: [PhotoRef] { all().compactMap(PhotoRef.parse) }
+
+    static func deleteAll() {
+        for url in all() { delete(url) }
+    }
+
+    static func save(_ data: Data, date: Date = .now, view: PhotoView = .front) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                 attributes: [.protectionKey: FileProtectionType.complete])
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd-HHmmss"
         formatter.locale = Locale(identifier: "en_GB_POSIX")
-        let url = folder.appendingPathComponent(formatter.string(from: date) + ".jpg")
+        formatter.timeZone = London.calendar.timeZone
+        let suffix = view == .front ? "" : "-\(view.rawValue)"
+        let url = folder.appendingPathComponent(formatter.string(from: date) + suffix + ".jpg")
         let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.85) ?? data
         try jpeg.write(to: url, options: [.atomic, .completeFileProtection])
         return url
@@ -508,90 +526,7 @@ enum ProgressPhotoStore {
     }
 }
 
-struct PhotosCard: View {
-    @State private var photos: [URL] = ProgressPhotoStore.all()
-    @State private var picked: PhotosPickerItem?
-    @State private var viewing: URL?
-    @State private var error: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            CardHeader(title: "Progress photos", symbol: "camera.fill", tint: Palette.kitchen, subtitle: "Private to this iPhone") {
-                PhotosPicker(selection: $picked, matching: .images) {
-                    RoundIconLabel(symbol: "plus", size: 34, tint: Palette.kitchen, fill: Palette.kitchen.opacity(0.16))
-                }
-                .accessibilityLabel("Add a progress photo")
-            }
-            if photos.isEmpty {
-                Text("Weekly photos show change the scales miss. They're kept privately inside the app on this iPhone, never in your photo library or shared anywhere.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Spacing.xs) {
-                        ForEach(photos, id: \.self) { url in
-                            Button {
-                                viewing = url
-                            } label: {
-                                PhotoThumbnail(url: url)
-                            }
-                            .accessibilityLabel("Progress photo, \(ProgressPhotoStore.date(of: url))")
-                        }
-                    }
-                }
-            }
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(Palette.warning)
-            }
-        }
-        .surface()
-        .onChange(of: picked) { _, item in
-            guard let item else { return }
-            Task {
-                do {
-                    if let data = try await item.loadTransferable(type: Data.self) {
-                        _ = try ProgressPhotoStore.save(data)
-                        photos = ProgressPhotoStore.all()
-                    }
-                } catch {
-                    self.error = "Couldn't save that photo."
-                }
-                picked = nil
-            }
-        }
-        .sheet(item: Binding(get: { viewing.map(IdentifiedURL.init) }, set: { viewing = $0?.url })) { item in
-            NavigationStack {
-                VStack {
-                    if let image = UIImage(contentsOfFile: item.url.path) {
-                        Image(uiImage: image).resizable().scaledToFit()
-                    }
-                }
-                .navigationTitle(ProgressPhotoStore.date(of: item.url))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Close") { viewing = nil } }
-                    ToolbarItem(placement: .topBarTrailing) { ShareLink(item: item.url) }
-                    ToolbarItem(placement: .bottomBar) {
-                        Button("Delete Photo", role: .destructive) {
-                            ProgressPhotoStore.delete(item.url)
-                            photos = ProgressPhotoStore.all()
-                            viewing = nil
-                        }
-                    }
-                }
-                .pageBackground()
-            }
-        }
-    }
-}
-
-private struct IdentifiedURL: Identifiable {
-    var url: URL
-    var id: URL { url }
-}
-
-private struct PhotoThumbnail: View {
+struct PhotoThumbnail: View {
     let url: URL
 
     var body: some View {

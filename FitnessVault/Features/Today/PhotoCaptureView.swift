@@ -7,13 +7,24 @@ import UIKit
 struct PhotoCaptureView: View {
     @Environment(LifeModel.self) private var life
     @Environment(\.dismiss) private var dismiss
+    /// Front is the daily photo; side and back are optional extras.
+    var view: PhotoView = .front
+    @AppStorage("photos.alignmentGuide") private var showGuide = true
     @State private var picked: PhotosPickerItem?
     @State private var error: String?
+
+    init(view: PhotoView = .front) { self.view = view }
+
+    /// The last photo of this view, shown faintly over the camera so you can line up the same way.
+    private var guide: UIImage? {
+        guard showGuide, let last = ProgressPhotoStore.photos.filter({ $0.view == view }).max(by: { $0.taken < $1.taken }) else { return nil }
+        return UIImage(contentsOfFile: last.url.path)
+    }
 
     var body: some View {
         Group {
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                CameraPicker { image in
+                CameraPicker(guide: guide) { image in
                     if let image, let data = image.jpegData(compressionQuality: 0.85) { save(data) } else { dismiss() }
                 }
                 .ignoresSafeArea()
@@ -47,7 +58,7 @@ struct PhotoCaptureView: View {
         // The date preview never writes real records.
         guard life.isLive else { return dismiss() }
         do {
-            _ = try ProgressPhotoStore.save(data, date: life.now())
+            try ProgressPhotoStore.saveReplacing(data, date: life.now(), view: view)
             life.photoTaken()
             dismiss()
         } catch {
@@ -57,6 +68,7 @@ struct PhotoCaptureView: View {
 }
 
 private struct CameraPicker: UIViewControllerRepresentable {
+    var guide: UIImage?
     let done: (UIImage?) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
@@ -64,6 +76,19 @@ private struct CameraPicker: UIViewControllerRepresentable {
         picker.sourceType = .camera
         picker.cameraDevice = .front
         picker.delegate = context.coordinator
+        if let guide {
+            // The front camera preview is mirrored, so the guide is too. It never takes touches.
+            let overlay = UIImageView(image: guide)
+            overlay.contentMode = .scaleAspectFit
+            overlay.alpha = 0.28
+            overlay.isUserInteractionEnabled = false
+            let bounds = UIScreen.main.bounds
+            // Roughly the preview area: 4:3 below the top bar.
+            let height = bounds.width * 4 / 3
+            overlay.frame = CGRect(x: 0, y: max(0, (bounds.height - height) / 2 - 40), width: bounds.width, height: height)
+            overlay.transform = CGAffineTransform(scaleX: -1, y: 1)
+            picker.cameraOverlayView = overlay
+        }
         return picker
     }
 

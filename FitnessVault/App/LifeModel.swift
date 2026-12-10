@@ -21,6 +21,10 @@ final class LifeModel {
     @ObservationIgnored var gymWorkouts: (DayKey) -> [WorkoutEntry] = { _ in [] }
     /// Workouts read from Apple Health, by day.
     private(set) var healthWorkouts: [String: [WorkoutEntry]] = [:]
+    /// Days with a finished gym session, for achievements.
+    @ObservationIgnored var gymDays: () -> Set<DayKey> = { [] }
+    /// Weight and body fat from Apple Health (smart scales), oldest first.
+    private(set) var healthBody: [BodyEntry] = []
 
     private(set) var state = LifeState()
     private(set) var forecasts: [ProjectForecast] = []
@@ -210,6 +214,7 @@ final class LifeModel {
         }
         if photoDays.contains(key) { result["photo"] = HabitProgress(value: max(1, sums["photo"] ?? 0)) }
         if journaled(day) { result["journal"] = HabitProgress(value: max(1, sums["journal"] ?? 0)) }
+        if BodyStats.hasCheckIn(bodyEntries, on: day) { result["weigh-in"] = HabitProgress(value: max(1, sums["weigh-in"] ?? 0)) }
         return result
     }
 
@@ -318,6 +323,7 @@ final class LifeModel {
 
     private func habitsChanged() {
         try? context.save()
+        updateAchievements()
         publishWidget()
     }
 
@@ -360,6 +366,7 @@ final class LifeModel {
 
     private func recalculate() {
         forecasts = LifePlanner.forecasts(today: today, input: input(mandatoryOnTrack: false))
+        updateAchievements()
         publishWidget()
     }
 
@@ -632,6 +639,88 @@ final class LifeModel {
     var manualWorkouts: [ManualWorkout] { state.train.manual.sorted { $0.start > $1.start } }
     func addWorkout(_ workout: ManualWorkout) { updateTrain { $0.manual.append(workout) } }
     func deleteWorkout(_ id: UUID) { updateTrain { $0.manual.removeAll { $0.id == id } } }
+
+    // MARK: Body
+
+    var bodySettings: BodySettings { state.bodySettings }
+    var bodyEntries: [BodyEntry] { BodyStats.merge(manual: state.body, health: healthBody) }
+    var bodySummary: BodyStats.Summary? { BodyStats.summary(bodyEntries, today: today) }
+    var latestWeightKg: Double? { BodyStats.dailyWeights(bodyEntries).last?.kg }
+    var weighInWeekday: Int { state.habitSettings.weighInWeekday }
+
+    func setHealthBody(_ samples: [BodySample]) {
+        let entries = samples.map { BodyEntry(date: $0.date, kilograms: $0.kilograms, bodyFatPercent: $0.bodyFatPercent, source: .health) }
+        guard entries != healthBody else { return }
+        healthBody = entries
+        if started { habitsChanged() }
+    }
+
+    /// A weigh-in or a correction. A manual entry on a day replaces Apple Health's reading for that day.
+    func logBody(kilograms: Double?, bodyFat: Double?, at date: Date) {
+        guard kilograms != nil || bodyFat != nil else { return }
+        state.body.append(BodyEntry(date: date, kilograms: kilograms, bodyFatPercent: bodyFat))
+        saveState()
+        habitsChanged()
+    }
+
+    func deleteBody(_ id: UUID) {
+        state.body.removeAll { $0.id == id }
+        saveState()
+        habitsChanged()
+    }
+
+    func setBodySettings(_ settings: BodySettings) {
+        state.bodySettings = settings
+        saveState()
+    }
+
+    /// Takes effect from the next day's snapshot; today keeps its habits.
+    func setWeighInWeekday(_ weekday: Int) {
+        state.habitSettings.weighInWeekday = weekday
+        saveState()
+    }
+
+    var calorieProfile: CalorieProfile { state.calories }
+
+    func setCalorieProfile(_ profile: CalorieProfile) {
+        state.calories = profile
+        saveState()
+    }
+
+    // MARK: Achievements
+
+    var earnedAchievements: [Achievement: DayKey] {
+        var result: [Achievement: DayKey] = [:]
+        for (key, value) in state.achievements {
+            if let achievement = Achievement(rawValue: key), let day = DayKey(string: value) { result[achievement] = day }
+        }
+        return result
+    }
+
+    /// Days the alcohol-free habit was ticked.
+    var alcoholFreeDays: Set<DayKey> {
+        Set(logs.filter { $0.habitID == "alcohol" && $0.amount > 0 }.compactMap { DayKey(string: $0.day) })
+    }
+
+    var alcoholFreeStreak: Int { AchievementRules.currentStreak(alcoholFreeDays, today: today) }
+
+    private func updateAchievements() {
+        guard started else { return }
+        var completion: [DayKey: Double] = [:]
+        for key in snapshots.keys {
+            guard let day = DayKey(string: key), day <= today else { continue }
+            completion[day] = Scoring.completion(habits(on: day), progress(on: day))
+        }
+        let done = Set(forecasts.filter { $0.status == .done }.map(\.project))
+        let input = AchievementRules.Input(today: today, completion: completion, alcoholFree: alcoholFreeDays, gymDays: gymDays(),
+                                           laundryCleared: state.laundry.isCleared, projectsDone: done,
+                                           lifeResetDone: isLifeResetComplete, timeline: timeline)
+        let earned = AchievementRules.earned(input)
+        let new = earned.filter { state.achievements[$0.rawValue] == nil }
+        guard !new.isEmpty else { return }
+        for achievement in new { state.achievements[achievement.rawValue] = today.description }
+        saveState()
+    }
 
     // MARK: Widget
 

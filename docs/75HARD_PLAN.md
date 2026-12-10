@@ -386,7 +386,13 @@ HealthKit, widgets, notifications and the camera can only be checked on your iPh
 - **D10.** IT band discomfort maps to the existing knee rules: mild 1–2, moderate 3–5 (holds progression), significant 6+ (flare). "Worse after activity" counts as moderate and "walking affected" as a flare. A flare drops the movement level one below the calendar's once; it doesn't keep falling.
 - **D11.** The generic knee mobility routine stays, labelled "not physio-prescribed". The Rehab card only holds exercises you enter.
 - **D12.** Couch to 5K uses the NHS nine-week intervals, needs a rest day between runs, pauses when the IT band isn't settled or the last run left moderate discomfort, and only offers the next week after three runs that didn't make it worse.
-- [ ] M5 Progress
+- **D13.** The planner plans backwards around real availability: a latest start moves back to a day the task can actually happen (Becky free, at home for physical work, enough time); a booked contractor's lead time is already running; outdoor jobs leave three days per day of work for the weather; tasks heading a lead-time chain get the same early push as orders. Conversations with Becky can run over two half-hour sittings.
+- **D14.** Finances: allowances and savings are agreed straight after the salary split, and the budget is built around them (it was the other way round, which needed three separate weekends with Becky). The forecast now has finances and the van finishing on 24 January: honest, and shown as at risk.
+- **D15.** Progress photos: one main front photo a day (side and back optional), stored only in the app with complete file protection. Retaking replaces that day's photo of the same view. Face ID lock is off by default and re-locks in the background. Export is per photo and explicit.
+- **D16.** Weight is stored in kilograms and shown in stone and pounds by default. Your entry replaces Apple Health's for that day. The headline is a smoothed trend, with a note when a reading is within the normal 1 kg swing. The weekly weigh-in is an optional habit (Sunday by default).
+- **D17.** Calories use Mifflin–St Jeor with an activity factor, cap the planned loss at 1% of body weight (up to 1 kg) a week, never go below resting energy or 1,500/1,200 kcal, and show every assumption.
+- **D18.** Achievements are earned once and kept, with the day they were earned. Challenge milestones count complete days from Day 1 without a gap.
+- [x] M5 Progress
 - [ ] M6 System
 - [ ] M7 Challenge
 - [ ] M8 Polish

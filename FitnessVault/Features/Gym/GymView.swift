@@ -53,9 +53,7 @@ struct GymView: View {
                     WorkoutsPerWeekCard()
                     KneeCard()
                     WalkingCard()
-                    BodyTrendCard(samples: bodySamples)
                     SwimCard(swims: swims)
-                    PhotosCard()
                 }
                 .padding(.horizontal, Spacing.page)
                 .padding(.bottom, Spacing.xl)

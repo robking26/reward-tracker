@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Progress tab: points week by week, the journey's milestones and your photos.
+/// The Progress tab: points, photos, weight, achievements, calories and the journey's milestones.
 struct TransformationProgressView: View {
     @Environment(LifeModel.self) private var life
     @Binding var showingSettings: Bool
@@ -10,9 +10,13 @@ struct TransformationProgressView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.m) {
                     WeekPointsCard()
+                    PhotoJourneyCard()
+                    WeightCard()
+                    AlcoholFreeCard()
+                    AchievementsCard()
+                    CalorieCard()
                     WeeklyHistoryCard()
                     JourneyCard()
-                    PhotosCard()
                 }
                 .padding(.horizontal, Spacing.page)
                 .padding(.bottom, Spacing.xl)
