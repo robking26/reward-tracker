@@ -10,6 +10,8 @@ struct LifeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.m) {
                     LifeResetHeader()
+                    LifeResetSummaryLink()
+                    ViewingPrepCard()
                     let mandatory = life.forecasts.filter { ProjectCatalogue.project($0.project).mandatory }
                     let open = mandatory.filter { $0.status != .done }.sorted { $0.status.severity < $1.status.severity }
                     ForEach(open, id: \.project) { forecast in

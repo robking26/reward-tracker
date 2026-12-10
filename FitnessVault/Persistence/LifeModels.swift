@@ -35,6 +35,12 @@ struct LifeState: Codable, Hashable, Sendable {
     var notifications = NotificationPreferences()
     /// Sunday reviews by the Monday of their week (`yyyy-MM-dd`).
     var reviews: [String: WeeklyReviewNote] = [:]
+    /// Every 75 Hard attempt, with corrections, confirmations and health pauses.
+    var challenge = ChallengeHistory()
+    /// Viewing-prep ticks by day, once the house is on the market.
+    var viewingPrep: [String: Set<String>] = [:]
+    /// Days with a viewing booked (`yyyy-MM-dd`).
+    var viewings: Set<String> = []
 
     init() {}
 
@@ -56,6 +62,9 @@ struct LifeState: Codable, Hashable, Sendable {
         achievements = try c.decodeIfPresent([String: String].self, forKey: .achievements) ?? [:]
         notifications = try c.decodeIfPresent(NotificationPreferences.self, forKey: .notifications) ?? NotificationPreferences()
         reviews = try c.decodeIfPresent([String: WeeklyReviewNote].self, forKey: .reviews) ?? [:]
+        challenge = try c.decodeIfPresent(ChallengeHistory.self, forKey: .challenge) ?? ChallengeHistory()
+        viewingPrep = try c.decodeIfPresent([String: Set<String>].self, forKey: .viewingPrep) ?? [:]
+        viewings = try c.decodeIfPresent(Set<String>.self, forKey: .viewings) ?? []
     }
 }
 

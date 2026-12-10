@@ -395,7 +395,11 @@ HealthKit, widgets, notifications and the camera can only be checked on your iPh
 - **D19.** Widgets write straight to the same Life store as the app (it lives in the App Group) and update their own copy at once; the app recalculates rings and points when it next opens. A widget tick is ignored if that habit is already ticked today. Project tasks can't be completed from a widget: it opens the Life tab.
 - **D20.** Reminders are planned from what's actually left and re-planned whenever something changes, so finished things drop out. Only today and tomorrow are scheduled, nothing before 7:00 or after 21:30, no nudges on days marked ill, and finance task titles never appear on the Lock Screen. Permission is asked in context from Today, not at first launch.
 - **D21.** The journal habit opens a reflection with four optional prompts, mood and optional energy. Entries can be edited. The Sunday review shows counts and trends side by side with no claims about cause, and what you want to change shows on Today the following week.
+- **D22.** Each 75 Hard day is decided from what was recorded: complete as soon as every rule is met; otherwise it stays open until 10:00 the next morning for late Apple Health data (or until you finalise it), then it's incomplete and names what was missed. Only water paused on medical advice is excused automatically; a health pause is something you choose.
+- **D23.** After a missed or paused day you choose: correct a genuine logging or sync error (marked as corrected), continue with a modified plan (labelled as modified from then on, never as uninterrupted), or restart (a new attempt; Day 75 moves). Earlier attempts and every record stay. The celebration meal stays on 17 April whatever happens.
+- **D24.** From 24 January the Life Reset summary shows what was done, project by project, and says plainly what's still open; it only says "complete" when every mandatory definition of done is met. Once the house is live, a viewing-day checklist replaces the house tasks.
+- **D25.** After Day 75, maintenance targets apply (10,000 steps, one 45-minute session, 2.5 litres, ten pages by default), all editable in Settings. The Day 75 screen leads with behaviours; weight is shown as one measure among many, and the shareable summary is text only.
 - [x] M5 Progress
 - [x] M6 System
-- [ ] M7 Challenge
+- [x] M7 Challenge
 - [ ] M8 Polish

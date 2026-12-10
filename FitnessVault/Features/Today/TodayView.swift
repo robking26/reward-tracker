@@ -17,6 +17,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: Spacing.m) {
                     TodayHeader(dayTypeSheet: $dayTypeSheet)
                     RingsCard(inspecting: $inspecting)
+                    ChallengeTodayCard()
                     NextUpCard(showingCamera: $showingCamera, openTask: $openTask)
                     ReminderPermissionBanner()
                     WeeklyFocusBanner()
@@ -38,6 +39,7 @@ struct TodayView: View {
                     if life.mode == .reset || life.mode == .build {
                         LifeResetStrip()
                     }
+                    LifeResetSummaryLink()
                     UpcomingMilestone()
                 }
                 .padding(.horizontal, Spacing.page)

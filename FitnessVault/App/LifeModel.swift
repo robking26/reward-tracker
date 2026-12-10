@@ -571,8 +571,18 @@ final class LifeModel {
         saveState()
     }
 
+    /// Moves Day 1 before the challenge has begun. Once it's under way, use restart instead.
     func setChallengeStart(_ day: DayKey) {
         state.challengeStart = day
+        if let index = state.challenge.attempts.indices.last, state.challenge.attempts[index].ending == nil,
+           today < state.challenge.attempts[index].start {
+            state.challenge.attempts[index].start = day
+        }
+        refreshTodayHabits()
+    }
+
+    func setMaintenanceTargets(_ targets: MaintenanceTargets) {
+        state.habitSettings.maintenance = targets
         refreshTodayHabits()
     }
 
@@ -935,4 +945,184 @@ enum PlanFormat {
         let rounded = (hours * 2).rounded() / 2
         return rounded == rounded.rounded() ? "\(Int(rounded)) h" : String(format: "%.1f h", rounded)
     }
+}
+
+// MARK: - 75 Hard challenge
+
+extension LifeModel {
+    var challengeAttempt: ChallengeAttempt { state.challenge.current(plannedStart: state.challengeStart) }
+    var challengeAttempts: [ChallengeAttempt] { state.challenge.attempts }
+
+    /// What was recorded for each rule on a day. Water paused on medical advice is recorded as suspended;
+    /// nothing else is excused automatically: a health pause is something you choose.
+    func requirements(on day: DayKey) -> [ChallengeRule: ChallengeRules.Requirement] {
+        let habits = self.habits(on: day)
+        let progress = self.progress(on: day)
+        var result: [ChallengeRule: ChallengeRules.Requirement] = [:]
+        for rule in ChallengeRule.allCases {
+            guard let habit = habits.first(where: { $0.id == rule.habitID }) else {
+                result[rule] = .notMet
+                continue
+            }
+            if rule == .water && habit.availability == .suspended {
+                result[rule] = .suspended
+            } else {
+                result[rule] = Scoring.isDone(habit, progress[habit.id]) ? .met : .notMet
+            }
+        }
+        return result
+    }
+
+    func challengeResult(on day: DayKey) -> ChallengeRules.DayResult? {
+        ChallengeRules.evaluate(day: day, attempt: challengeAttempt, requirements: requirements(on: day), now: now())
+    }
+
+    /// Every day of the current attempt so far, Day 1 first.
+    var challengeResults: [ChallengeRules.DayResult] {
+        let attempt = challengeAttempt
+        guard today >= attempt.start else { return [] }
+        let last = min(today, attempt.endedOn ?? attempt.end, attempt.end)
+        return attempt.start.through(last).compactMap { challengeResult(on: $0) }
+    }
+
+    var challengeDecision: ChallengeRules.DayResult? {
+        ChallengeRules.needsDecision(challengeAttempt, results: challengeResults)
+    }
+
+    var isChallengeUninterrupted: Bool {
+        ChallengeRules.isUninterrupted(challengeAttempt, results: challengeResults)
+    }
+
+    var isChallengeFinished: Bool {
+        let attempt = challengeAttempt
+        return today > attempt.end || (today == attempt.end && challengeResult(on: today)?.state == .completed)
+    }
+
+    /// Finalise a day before 10:00 the next morning, when you know nothing more is coming from Apple Health.
+    func confirmChallengeDay(_ day: DayKey) {
+        updateChallenge { $0.confirmed.insert(day.description) }
+    }
+
+    /// For a logging or sync error only: you did it, and the record is wrong.
+    func setCorrection(_ rule: ChallengeRule, on day: DayKey, _ corrected: Bool) {
+        updateChallenge {
+            var set = $0.corrections[day.description] ?? []
+            if corrected { set.insert(rule) } else { set.remove(rule) }
+            $0.corrections[day.description] = set.isEmpty ? nil : set
+        }
+    }
+
+    /// Illness, injury or medical advice. Nothing is erased.
+    func setHealthPause(_ paused: Bool, on day: DayKey) {
+        updateChallenge {
+            if paused { $0.health.insert(day.description) } else { $0.health.remove(day.description) }
+        }
+    }
+
+    /// Carry on under a personal modified plan from the day after a missed or paused day. Labelled as modified from then on.
+    func continueModified(after day: DayKey) {
+        updateChallenge { if $0.modifiedFrom == nil { $0.modifiedFrom = day.plus(1) } }
+    }
+
+    /// Start again from Day 1. Day 75 is recalculated; every record, photo and point stays.
+    func restartChallenge(from start: DayKey) {
+        state.challenge.restart(plannedStart: state.challengeStart, on: today, newStart: start)
+        state.challengeStart = start
+        refreshTodayHabits()
+        recalculate()
+    }
+
+    private func updateChallenge(_ change: (inout ChallengeAttempt) -> Void) {
+        state.challenge.update(plannedStart: state.challengeStart, change)
+        saveState()
+        publishWidget()
+    }
+
+    // MARK: Totals
+
+    /// Totals for a stretch of days, from what was recorded. Days without a snapshot aren't counted.
+    func journeyTotals(from start: DayKey, through end: DayKey) -> JourneyTotals {
+        var totals = JourneyTotals()
+        let last = min(end, today)
+        guard start <= last else { return totals }
+        var completionSum = 0.0
+        for day in start.through(last) where snapshots[day.description] != nil {
+            let habits = self.habits(on: day)
+            let progress = self.progress(on: day)
+            let completion = Scoring.completion(habits, progress)
+            totals.days += 1
+            completionSum += completion
+            if completion >= 0.999 { totals.completeDays += 1 }
+            totals.workouts += WorkoutMerge.qualifying(workouts(on: day)).count
+            totals.steps += Int(progress["steps"]?.value ?? 0)
+            totals.pages += Int(progress["reading"]?.value ?? 0)
+            if let metrics = healthMetrics(day) {
+                totals.distanceKm += Double(metrics.runningMetres + metrics.swimmingMetres) / 1_000
+            }
+            if photoDays.contains(day.description) { totals.photos += 1 }
+        }
+        totals.alcoholFreeDays = alcoholFreeDays.filter { $0 >= start && $0 <= last }.count
+        totals.averageCompletion = totals.days > 0 ? completionSum / Double(totals.days) : 0
+        let weights = BodyStats.dailyWeights(bodyEntries).filter { $0.day >= start && $0.day <= last }
+        if let first = weights.first, let latest = weights.last, first.day != latest.day {
+            totals.weightChangeKg = latest.kg - first.kg
+        }
+        return totals
+    }
+
+    /// Essential habits done on at least four days in five over the last fortnight of a period.
+    func establishedHabits(through end: DayKey) -> [String] {
+        let last = min(end, today)
+        let days = last.plus(-13).through(last).filter { snapshots[$0.description] != nil }
+        guard days.count >= 7 else { return [] }
+        var done: [String: Int] = [:]
+        var titles: [String: String] = [:]
+        for day in days {
+            let progress = self.progress(on: day)
+            for habit in habits(on: day) where habit.essential && habit.isCounted {
+                titles[habit.id] = habit.title
+                if Scoring.isDone(habit, progress[habit.id]) { done[habit.id, default: 0] += 1 }
+            }
+        }
+        return done.filter { Double($0.value) / Double(days.count) >= 0.8 }.keys.sorted().compactMap { titles[$0] }
+    }
+
+    func taskCount(_ project: ProjectID) -> (done: Int, total: Int) {
+        let list = tasks(in: project).filter { $0.kind != .wait }
+        return (list.filter { taskState($0.id).status == .done }.count, list.count)
+    }
+
+    var laundryLoadsDone: Int { state.laundry.loadsDone }
+
+    /// Mandatory projects that aren't done, with what's left, for an honest summary.
+    var lifeResetOutstanding: [OutstandingProject] {
+        ProjectCatalogue.projects.filter(\.mandatory).compactMap { project -> OutstandingProject? in
+            guard let forecast = forecast(project.id), forecast.status != .done else { return nil }
+            if let waiting = forecast.waitingOn.first { return OutstandingProject(title: project.title, detail: "Waiting on \(waiting.lowercased())") }
+            let count = taskCount(project.id)
+            return OutstandingProject(title: project.title, detail: "\(count.total - count.done) of \(count.total) tasks left")
+        }
+    }
+
+    // MARK: Go to market
+
+    var isListed: Bool { taskState("market.live").status == .done }
+
+    func hasViewing(on day: DayKey) -> Bool { state.viewings.contains(day.description) }
+
+    func setViewing(_ booked: Bool, on day: DayKey) {
+        if booked { state.viewings.insert(day.description) } else { state.viewings.remove(day.description) }
+        saveState()
+    }
+
+    func viewingPrepDone(on day: DayKey) -> Set<String> { state.viewingPrep[day.description] ?? [] }
+
+    func toggleViewingPrep(_ id: String, on day: DayKey) {
+        var set = state.viewingPrep[day.description] ?? []
+        if set.contains(id) { set.remove(id) } else { set.insert(id) }
+        state.viewingPrep[day.description] = set
+        saveState()
+    }
+
+    var maintenanceTargets: MaintenanceTargets { state.habitSettings.maintenance }
 }

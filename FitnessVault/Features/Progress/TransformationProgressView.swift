@@ -9,6 +9,8 @@ struct TransformationProgressView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.m) {
+                    Day75Card()
+                    ChallengeCard()
                     WeekPointsCard()
                     WeeklyReviewCard()
                     JournalCard()

@@ -370,7 +370,7 @@ enum AchievementRules {
         if completeRun >= 25 { result.insert(.day25) }
         if completeRun >= 50 { result.insert(.day50) }
         if completeRun >= 75 { result.insert(.day75) }
-        if input.timeline.celebration.days(to: input.today) >= 30 { result.insert(.firstMaintenanceMonth) }
+        if input.timeline.maintenanceStart.days(to: input.today) >= 30 { result.insert(.firstMaintenanceMonth) }
         return result
     }
 

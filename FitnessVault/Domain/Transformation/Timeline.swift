@@ -116,12 +116,16 @@ struct Timeline: Hashable, Sendable {
     static let listingPreferred = London.day(2027, 2, 14)
     static let listingDeadline = London.day(2027, 2, 28)
     static let birthday = London.day(2027, 4, 26)
+    /// The celebration meal is a personal commitment: it stays on 17 April even if the challenge restarts.
+    static let celebrationMeal = London.day(2027, 4, 17)
     static let challengeLength = 75
 
     var challengeStart: DayKey = Timeline.defaultChallengeStart
 
     var challengeEnd: DayKey { challengeStart.plus(Self.challengeLength - 1) }
-    var celebration: DayKey { challengeEnd.plus(1) }
+    /// The day after Day 75, when maintenance begins.
+    var maintenanceStart: DayKey { challengeEnd.plus(1) }
+    var celebration: DayKey { Self.celebrationMeal }
     /// Days of preparation from 10 December to the day before the challenge, inclusive.
     var preparationDays: Int { Self.prepStart.days(to: challengeStart) }
 
@@ -158,7 +162,7 @@ struct Timeline: Hashable, Sendable {
                                 focus: "Settle into Lloyds, rehearse the 75 Hard day, keep the house tidy."),
             TransformationPhase(id: "challenge", title: "75 Hard", start: challengeStart, end: challengeEnd,
                                 focus: "Two workouts, water, ten pages, 12,500 steps, a photo, no alcohol. Every day."),
-            TransformationPhase(id: "maintain", title: "Maintain", start: celebration, end: nil,
+            TransformationPhase(id: "maintain", title: "Maintain", start: maintenanceStart, end: nil,
                                 focus: "Keep what works. Sustainable training, an organised home and life."),
         ]
     }
@@ -177,7 +181,7 @@ struct Timeline: Hashable, Sendable {
             ActivityLevel(index: 4, from: London.day(2027, 1, 18), steps: 11_000, activityMinutes: 45, secondMinutes: 30, secondRequired: false),
             ActivityLevel(index: 5, from: Self.lloydsStart, steps: 12_500, activityMinutes: 45, secondMinutes: 45, secondRequired: false),
             ActivityLevel(index: 6, from: challengeStart, steps: 12_500, activityMinutes: 45, secondMinutes: 45, secondRequired: true),
-            ActivityLevel(index: 7, from: celebration, steps: 10_000, activityMinutes: 45, secondMinutes: 0, secondRequired: false),
+            ActivityLevel(index: 7, from: maintenanceStart, steps: 10_000, activityMinutes: 45, secondMinutes: 0, secondRequired: false),
         ]
     }
 

@@ -117,6 +117,8 @@ enum HabitCatalogue {
         var waterSuspended = false
         /// Weekday of the weekly weigh-in (1 = Sunday, as Calendar counts).
         var weighInWeekday = 1
+        /// Targets after Day 75.
+        var maintenance = MaintenanceTargets()
 
         init() {}
 
@@ -126,6 +128,7 @@ enum HabitCatalogue {
             challengeWaterMl = try c.decodeIfPresent(Int.self, forKey: .challengeWaterMl) ?? 4_000
             waterSuspended = try c.decodeIfPresent(Bool.self, forKey: .waterSuspended) ?? false
             weighInWeekday = try c.decodeIfPresent(Int.self, forKey: .weighInWeekday) ?? 1
+            maintenance = try c.decodeIfPresent(MaintenanceTargets.self, forKey: .maintenance) ?? MaintenanceTargets()
         }
     }
 
@@ -133,6 +136,8 @@ enum HabitCatalogue {
                             settings: Settings) -> [HabitOccurrence] {
         let mode = timeline.mode(on: day)
         let challenge = mode == .execute
+        let maintain = mode == .maintain
+        let targets = settings.maintenance
         let away = schedule.isAway
         let working = schedule.type == .office || schedule.type == .workFromHome
         var list: [HabitOccurrence] = []
@@ -158,15 +163,15 @@ enum HabitCatalogue {
 
         // Daytime
         let illness = schedule.type == .illness
-        add("steps", "Steps", "figure.walk", .daytime, .steps, target: Double(level.steps), unit: "steps",
+        add("steps", "Steps", "figure.walk", .daytime, .steps, target: Double(maintain ? targets.steps : level.steps), unit: "steps",
             ring: .move, category: .steps, challengeRule: challenge, suspended: illness,
             note: illness ? "Paused while you're ill." : nil)
         let trainingPaused = schedule.type.suspendsTraining && !challenge
-        let minutes = Double(level.totalMinutes)
+        let minutes = Double(maintain ? targets.exerciseMinutes : level.totalMinutes)
         let trainNote: String? = {
             if trainingPaused { return schedule.type == .illness ? "Paused while you're ill." : "Recovery day: gentle movement only." }
             if challenge { return "Two separate workouts of 45 minutes or more." }
-            if level.secondMinutes > 0 { return "Optional second session: \(level.secondMinutes) min." }
+            if !maintain && level.secondMinutes > 0 { return "Optional second session: \(level.secondMinutes) min." }
             return nil
         }()
         if challenge {
@@ -177,7 +182,7 @@ enum HabitCatalogue {
                 quickAdds: [15, 30, 45], ring: .train, category: .exercise, challengeRule: false, suspended: trainingPaused,
                 note: trainNote)
         }
-        let water = Double(challenge ? settings.challengeWaterMl : settings.prepWaterMl)
+        let water = Double(challenge ? settings.challengeWaterMl : (maintain ? targets.waterMl : settings.prepWaterMl))
         add("water", "Water", "drop", .daytime, .amount, target: water, unit: "ml", quickAdds: [250, 500, 750],
             ring: .habits, category: .water, challengeRule: challenge, suspended: settings.waterSuspended,
             note: settings.waterSuspended ? "Paused on medical advice." : nil)
@@ -185,7 +190,7 @@ enum HabitCatalogue {
             add("lunch", working ? "Packed lunch from home" : "Eat a proper lunch", "takeoutbag.and.cup.and.straw",
                 .daytime, category: .nutrition)
         }
-        add("reading", "Read", "book", .daytime, .amount, target: Double(timeline.readingPages(on: day)), unit: "pages",
+        add("reading", "Read", "book", .daytime, .amount, target: Double(maintain ? targets.pages : timeline.readingPages(on: day)), unit: "pages",
             quickAdds: [5, 10], ring: .habits, category: .reading, challengeRule: challenge)
 
         // Evening
@@ -193,7 +198,7 @@ enum HabitCatalogue {
             add("dinner", "Cook dinner", "frying.pan", .evening, category: .nutrition, essential: false)
             add("reset", "Ten-minute house reset", "sparkles", .evening, essential: false)
         }
-        if timeline.alcoholFreeCounts(on: day) {
+        if timeline.alcoholFreeCounts(on: day) || (maintain && targets.alcoholFree) {
             add("alcohol", "Alcohol-free today", "wineglass", .evening, ring: .habits, category: .alcoholFree, challengeRule: challenge)
         }
         add("teeth-pm", "Brush teeth", "mouth", .evening, category: .personalCare)

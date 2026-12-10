@@ -28,6 +28,8 @@ struct SettingsView: View {
 
                 ReminderSettingsSection()
 
+                MaintenanceSettingsSection()
+
                 PhotoSettingsSection()
 
                 Section("Data") {
