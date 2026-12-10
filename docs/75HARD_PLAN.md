@@ -360,17 +360,32 @@ HealthKit, widgets, notifications and the camera can only be checked on your iPh
 3. Office days are unset until you choose them.
 4. Water target is 2.5 l during preparation and 4 l from 1 Feb, adjustable or suspendable.
 5. Light and dark mode both supported.
-6. Carpets moved after the decorating (needs your OK).
+6. Carpets moved after the decorating (agreed).
 7. Attic, carpets and deep clean marked "delegate: get quotes".
 
 ---
 
 ## Implementation checklist
 
-- [ ] M1 Foundation
-- [ ] M2 Today
-- [ ] M3 Life Reset
-- [ ] M4 Train
+- [x] M1 Foundation
+- [x] M2 Today
+- [x] M3 Life Reset
+- [x] M4 Train
+
+### Decisions made while building
+
+- **D1.** Kitchen, teas, money and the calendar planner are hidden, not deleted; settlement and their reminders stop. Bank tokens can be deleted in Settings.
+- **D2.** "Separate workouts" means not overlapping, with no minimum gap. Records of the same kind that start and end within 5 minutes of each other are one workout, and Apple Health's copy wins.
+- **D3.** Office days stay unset until you choose them in Life → Schedule.
+- **D4.** Water is 2.5 l during preparation and 4 l from 1 February, adjustable and suspendable in Settings.
+- **D5.** The attic, carpet clean and deep clean default to delegated. A delegated task counts as half an hour of arranging until it's booked, and can be arranged before its dependencies are done.
+- **D6.** The carpet clean now comes after the bedroom, office painting and dining room.
+- **D7.** Fixed commitments are called `FixedCommitment` in code (an old stored model already uses `Commitment`).
+- **D8.** Sessions 1–3 replace push, pull, legs as the suggested programme (the old sessions are still there to pick). The return-to-gym level starts at 1 and only moves up when you choose, after 3, 4 and 6 comfortable sessions at levels 1–3. First-time starting weights are 60% at level 1 and 80% at level 2.
+- **D9.** Exercises added for the sessions (incline fly, chest-supported row, dumbbell curl, seated lateral raise, close-grip pulldown, low row, lying hamstring curl) reuse the nearest existing form photos.
+- **D10.** IT band discomfort maps to the existing knee rules: mild 1–2, moderate 3–5 (holds progression), significant 6+ (flare). "Worse after activity" counts as moderate and "walking affected" as a flare. A flare drops the movement level one below the calendar's once; it doesn't keep falling.
+- **D11.** The generic knee mobility routine stays, labelled "not physio-prescribed". The Rehab card only holds exercises you enter.
+- **D12.** Couch to 5K uses the NHS nine-week intervals, needs a rest day between runs, pauses when the IT band isn't settled or the last run left moderate discomfort, and only offers the next week after three runs that didn't make it worse.
 - [ ] M5 Progress
 - [ ] M6 System
 - [ ] M7 Challenge
