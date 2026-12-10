@@ -5,12 +5,20 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var exportURL: URL?
     @State private var exportError: String?
+    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
 
     var body: some View {
         @Bindable var store = model.settingsStore
         NavigationStack {
             Form {
                 PlanSettingsSection()
+
+                Section("Appearance") {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
 
                 Section("Apple Health") {
                     Button {

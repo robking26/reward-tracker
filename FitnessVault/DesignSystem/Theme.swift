@@ -1,20 +1,21 @@
 import SwiftUI
 
-/// Colour tokens. The app is predominantly charcoal; accent green is reserved for money earned and progress.
+/// Colour tokens. Charcoal in dark mode, warm off-white in light mode. In light mode the accent darkens to a deep
+/// green so it stays readable as text, and text on the accent turns white. Every pair meets WCAG AA for its use.
 enum Palette {
-    static let background = Color(hex: 0x17191B)
-    static let surface = Color(hex: 0x25292A)
-    static let elevated = Color(hex: 0x303536)
-    static let border = Color(hex: 0x3B4142)
-    static let textPrimary = Color(hex: 0xF5F5F3)
-    static let textSecondary = Color(hex: 0xA7B0AA)
-    static let textTertiary = Color(hex: 0x7F8884)
-    static let accent = Color(hex: 0xC5F277)
-    static let success = Color(hex: 0x8DD7AB)
-    static let warning = Color(hex: 0xE9BA73)
-    static let error = Color(hex: 0xEF8E8E)
-    /// Dark text for use on the accent colour.
-    static let onAccent = Color(hex: 0x17191B)
+    static let background = Color(light: 0xF4F5F1, dark: 0x17191B)
+    static let surface = Color(light: 0xFFFFFF, dark: 0x25292A)
+    static let elevated = Color(light: 0xE9ECE6, dark: 0x303536)
+    static let border = Color(light: 0xD5D9D2, dark: 0x3B4142)
+    static let textPrimary = Color(light: 0x17191B, dark: 0xF5F5F3)
+    static let textSecondary = Color(light: 0x4E5652, dark: 0xA7B0AA)
+    static let textTertiary = Color(light: 0x5C6560, dark: 0x7F8884)
+    static let accent = Color(light: 0x3E7612, dark: 0xC5F277)
+    static let success = Color(light: 0x23794A, dark: 0x8DD7AB)
+    static let warning = Color(light: 0x95580B, dark: 0xE9BA73)
+    static let error = Color(light: 0xB3302F, dark: 0xEF8E8E)
+    /// Text and icons on the accent colour.
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x17191B)
 }
 
 /// 8pt spacing system.

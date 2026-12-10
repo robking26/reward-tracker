@@ -121,3 +121,21 @@ final class ChallengeRulesTests: XCTestCase {
         XCTAssertNil(habits.first { $0.id == "alcohol" })
     }
 }
+
+/// The clocks change on the last Sundays of March and October: wall-clock times must stay on the wall clock.
+final class ClockChangeTests: XCTestCase {
+    func testTimesStayRightWhenTheClocksGoForward() {
+        let sunday = London.day(2027, 3, 28)
+        let hour = { (date: Date) in London.calendar.component(.hour, from: date) }
+        XCTAssertEqual(hour(ChallengeRules.reviewDeadline(for: sunday.plus(-1))), 10)
+        let input = ReminderPlanner.Input(
+            now: sunday.startDate(calendar: London.calendar),
+            preferences: NotificationPreferences(),
+            days: [ReminderPlanner.Day(day: sunday, type: .weekend, essentialsLeft: [], essentialsTotal: 7, task: nil,
+                                       workoutsLeft: nil, weighInDue: false, challengeDay: nil, reviewDue: false, risk: nil,
+                                       daysToPreferredFinish: nil)])
+        let morning = ReminderPlanner.plan(input).first { $0.id == "life.morning.\(sunday)" }
+        XCTAssertEqual(morning.map { London.calendar.dateComponents([.hour, .minute], from: $0.date) },
+                       DateComponents(hour: 8, minute: 30))
+    }
+}

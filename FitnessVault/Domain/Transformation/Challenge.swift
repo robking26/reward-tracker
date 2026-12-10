@@ -171,7 +171,7 @@ enum ChallengeRules {
     }
 
     static func reviewDeadline(for day: DayKey) -> Date {
-        day.plus(1).startDate(calendar: London.calendar).addingTimeInterval(TimeInterval(reviewHour * 3_600))
+        day.plus(1).date(atMinute: reviewHour * 60, calendar: London.calendar)
     }
 
     static func evaluate(day: DayKey, attempt: ChallengeAttempt, requirements: [ChallengeRule: Requirement],

@@ -1,6 +1,7 @@
 import BackgroundTasks
 import SwiftData
 import SwiftUI
+import UIKit
 
 @main
 struct FitnessVaultApp: App {
@@ -76,7 +77,6 @@ struct FitnessVaultApp: App {
                 .environment(teas)
                 .environment(life)
                 .modelContainer(container)
-                .preferredColorScheme(.dark)
                 .tint(Palette.accent)
                 .task {
                     model.reload()
@@ -103,6 +103,10 @@ struct FitnessVaultApp: App {
                 }
                 // A finished gym session counts towards today's workouts straight away.
                 .onChange(of: training.isActive) { life.trainingChanged() }
+                // Midnight, the clocks changing or a new time zone: start the new day's plan even if the app stayed open.
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    life.refresh()
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {

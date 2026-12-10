@@ -18,7 +18,6 @@ struct WorkoutFlowView: View {
             }
             .pageBackground()
         }
-        .preferredColorScheme(.dark)
     }
 }
 

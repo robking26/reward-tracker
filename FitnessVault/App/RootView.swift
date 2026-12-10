@@ -5,6 +5,7 @@ import SwiftUI
 struct RootView: View {
     @State private var showingSettings = false
     @State private var router = AppRouter.shared
+    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -35,6 +36,7 @@ struct RootView: View {
             .presentationBackground(Palette.background)
         }
         .onOpenURL { router.open($0) }
+        .preferredColorScheme(appearance.scheme)
     }
 }
 

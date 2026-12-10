@@ -68,6 +68,35 @@ final class ScreenshotTests: XCTestCase {
                                                           defaults: UserDefaults(suiteName: "shots.\(UUID().uuidString)")!))
     }
 
+    /// The 75 Hard tabs in dark and light mode, and Today at a large accessibility text size.
+    func testLifeScreens() async throws {
+        try XCTSkipUnless(enabled, "Screenshots are only rendered in CI")
+        let model = PreviewFixtures.model()
+        let training = PreviewFixtures.training()
+        let kitchen = PreviewFixtures.kitchen()
+        let date = London.day(2027, 2, 3).date(atMinute: 13 * 60, calendar: London.calendar)
+        let life = LifeModel(container: LifePersistence.makeContainer(inMemory: true), now: { date }, isLive: false)
+        life.start()
+        for habit in life.todayHabits where ["teeth-am", "breakfast", "alcohol"].contains(habit.id) { life.toggle(habit) }
+        if let water = life.todayHabits.first(where: { $0.id == "water" }) { life.add(1_500, to: water) }
+        if let reading = life.todayHabits.first(where: { $0.id == "reading" }) { life.add(6, to: reading) }
+        life.clearUndo()
+
+        for style in [UIUserInterfaceStyle.dark, .light] {
+            let suffix = style == .light ? "light" : "dark"
+            try await capture("life-today-\(suffix)", height: 2_000, TodayView(showingSettings: .constant(false)),
+                              model, training, kitchen, life: life, style: style)
+            try await capture("life-progress-\(suffix)", height: 1_600, TransformationProgressView(showingSettings: .constant(false)),
+                              model, training, kitchen, life: life, style: style)
+            try await capture("life-life-\(suffix)", height: 1_600, LifeView(showingSettings: .constant(false)),
+                              model, training, kitchen, life: life, style: style)
+        }
+        try await capture("life-today-xxl", height: 2_400, TodayView(showingSettings: .constant(false)),
+                          model, training, kitchen, life: life, style: .light, typeSize: .accessibility2)
+        try await capture("life-challenge-day", height: 1_100, NavigationStack { ChallengeDayView(day: London.day(2027, 2, 2)) },
+                          model, training, kitchen, life: life, style: .light)
+    }
+
     func testVaultBattery() async throws {
         try XCTSkipUnless(enabled, "Screenshots are only rendered in CI")
         let model = PreviewFixtures.model()
@@ -113,11 +142,12 @@ final class ScreenshotTests: XCTestCase {
     private func capture<V: View>(_ name: String, height: CGFloat, _ view: V,
                                   _ model: AppModel, _ training: TrainingModel, _ kitchen: KitchenModel,
                                   _ planner: PlannerModel? = nil, routines: RoutineModel? = nil,
-                                  battery: LifeBatteryModel? = nil) async throws {
+                                  battery: LifeBatteryModel? = nil, life: LifeModel? = nil,
+                                  style: UIUserInterfaceStyle = .dark, typeSize: DynamicTypeSize = .large) async throws {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
         window.frame = CGRect(x: 0, y: 0, width: 393, height: height)
-        window.overrideUserInterfaceStyle = .dark
+        window.overrideUserInterfaceStyle = style
         let root = view
             .environment(model)
             .environment(training)
@@ -127,8 +157,9 @@ final class ScreenshotTests: XCTestCase {
             .environment(PreviewFixtures.journal())
             .environment(PreviewFixtures.teas())
             .environment(battery ?? PreviewFixtures.battery())
-            .environment(LifeModel(container: LifePersistence.makeContainer(inMemory: true), isLive: false))
-            .preferredColorScheme(.dark)
+            .environment(life ?? LifeModel(container: LifePersistence.makeContainer(inMemory: true), isLive: false))
+            .preferredColorScheme(style == .light ? .light : .dark)
+            .dynamicTypeSize(typeSize)
         window.rootViewController = UIHostingController(rootView: root)
         window.makeKeyAndVisible()
         try await Task.sleep(for: .seconds(2))

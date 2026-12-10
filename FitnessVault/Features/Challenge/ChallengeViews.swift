@@ -84,13 +84,32 @@ struct ChallengeGrid: View {
         let byNumber = Dictionary(results.map { ($0.number, $0.state) }, uniquingKeysWith: { a, _ in a })
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 15), spacing: 4) {
             ForEach(1...Timeline.challengeLength, id: \.self) { number in
+                let state = byNumber[number] ?? .upcoming
                 RoundedRectangle(cornerRadius: 3)
-                    .fill(color(byNumber[number] ?? .upcoming))
+                    .fill(color(state))
                     .aspectRatio(1, contentMode: .fit)
+                    .overlay {
+                        // A mark as well as a colour, so status never depends on colour alone.
+                        if let mark = mark(state) {
+                            Image(systemName: mark)
+                                .font(.system(size: 8, weight: .heavy))
+                                .foregroundStyle(Palette.background)
+                        }
+                    }
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(results.filter { $0.state == .completed }.count) of 75 days complete")
+    }
+
+    private func mark(_ state: ChallengeDayState) -> String? {
+        switch state {
+        case .completed: "checkmark"
+        case .incomplete: "exclamationmark"
+        case .interrupted: "pause.fill"
+        case .awaitingReview: "ellipsis"
+        case .inProgress, .upcoming: nil
+        }
     }
 
     private func color(_ state: ChallengeDayState) -> Color {
@@ -129,6 +148,7 @@ struct ChallengeHistoryView: View {
                             Text(ChallengeRules.line(result)).foregroundStyle(Palette.textPrimary)
                             Spacer()
                             Image(systemName: symbol(result.state)).foregroundStyle(tint(result.state))
+                                .accessibilityHidden(true)
                         }
                     }
                 }
@@ -197,18 +217,23 @@ struct ChallengeDayView: View {
             Section {
                 ForEach(ChallengeRule.allCases) { rule in
                     let requirement = requirements[rule] ?? .notMet
+                    let met = requirement != .notMet || corrections.contains(rule)
                     HStack {
                         Image(systemName: requirement == .notMet ? (corrections.contains(rule) ? "pencil.circle.fill" : "circle")
                               : "checkmark.circle.fill")
-                            .foregroundStyle(requirement == .notMet && !corrections.contains(rule) ? Palette.warning : Palette.success)
+                            .foregroundStyle(met ? Palette.success : Palette.warning)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(rule.title)
                             if requirement == .suspended {
                                 Text("Paused on medical advice").font(.caption).foregroundStyle(Palette.textSecondary)
                             } else if corrections.contains(rule) {
                                 Text("Corrected by you").font(.caption).foregroundStyle(Palette.textSecondary)
+                            } else if requirement == .notMet {
+                                Text("Not recorded").font(.caption).foregroundStyle(Palette.textSecondary)
                             }
                         }
+                        .accessibilityElement(children: .combine)
                         Spacer()
                         if requirement == .notMet {
                             Button(corrections.contains(rule) ? "Undo" : "I did this") {
@@ -216,8 +241,10 @@ struct ChallengeDayView: View {
                             }
                             .font(.footnote.weight(.semibold))
                             .buttonStyle(.borderless)
+                            .accessibilityLabel(corrections.contains(rule) ? "Undo correction for \(rule.title)" : "I did \(rule.title.lowercased()): it wasn't recorded")
                         }
                     }
+                    .sensoryFeedback(.selection, trigger: corrections.contains(rule))
                 }
             } header: {
                 Text("Rules")
@@ -458,15 +485,18 @@ struct ViewingPrepCard: View {
                             HStack {
                                 Image(systemName: done.contains(item.id) ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(done.contains(item.id) ? Palette.success : Palette.textTertiary)
+                                    .accessibilityHidden(true)
                                 Text(item.title).foregroundStyle(Palette.textPrimary)
                                 Spacer()
                             }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityValue(done.contains(item.id) ? "Done" : "Not done")
                     }
                 }
             }
             .surface()
+            .sensoryFeedback(.impact(weight: .light), trigger: done.count)
         }
     }
 }

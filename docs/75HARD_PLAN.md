@@ -399,7 +399,9 @@ HealthKit, widgets, notifications and the camera can only be checked on your iPh
 - **D23.** After a missed or paused day you choose: correct a genuine logging or sync error (marked as corrected), continue with a modified plan (labelled as modified from then on, never as uninterrupted), or restart (a new attempt; Day 75 moves). Earlier attempts and every record stay. The celebration meal stays on 17 April whatever happens.
 - **D24.** From 24 January the Life Reset summary shows what was done, project by project, and says plainly what's still open; it only says "complete" when every mandatory definition of done is met. Once the house is live, a viewing-day checklist replaces the house tasks.
 - **D25.** After Day 75, maintenance targets apply (10,000 steps, one 45-minute session, 2.5 litres, ten pages by default), all editable in Settings. The Day 75 screen leads with behaviours; weight is shown as one measure among many, and the shareable summary is text only.
+- **D26.** Light and dark mode both supported, following the system by default (Settings › Appearance can fix either). In light mode the accent becomes a deep green and every text colour meets WCAG AA on its background; rings and widgets follow too. Status is never shown by colour alone.
+- **D27.** Big numbers scale with Dynamic Type up to one and a half times so the layout holds. Wall-clock times (reminders, the 10:00 review cut-off) are worked out on the UK clock, so they stay right when the clocks change, and the day's plan restarts at midnight even if the app stays open.
 - [x] M5 Progress
 - [x] M6 System
 - [x] M7 Challenge
-- [ ] M8 Polish
+- [x] M8 Polish

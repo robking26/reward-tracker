@@ -95,7 +95,7 @@ enum ReminderPlanner {
             let isToday = index == 0
             func at(_ minute: Int) -> Date {
                 let clamped = min(max(minute, NotificationPreferences.earliestMinute), NotificationPreferences.latestMinute)
-                return day.day.startDate(calendar: London.calendar).addingTimeInterval(TimeInterval(clamped * 60))
+                return day.day.date(atMinute: clamped, calendar: London.calendar)
             }
             func add(_ kind: String, _ minute: Int, _ body: String, category: String = ReminderCategory.general,
                      info: [String: String] = [:], discreet: Bool = false) {

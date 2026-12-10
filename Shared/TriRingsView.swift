@@ -8,9 +8,9 @@ struct TriRingsView: View {
     var lineWidth: CGFloat = 14
     var spacing: CGFloat = 3
 
-    static let moveColor = Color(.sRGB, red: 0.98, green: 0.30, blue: 0.40, opacity: 1)
-    static let trainColor = Color(.sRGB, red: 0.77, green: 0.95, blue: 0.47, opacity: 1)
-    static let habitsColor = Color(.sRGB, red: 0.40, green: 0.85, blue: 0.95, opacity: 1)
+    static let moveColor = Color(light: 0xD32F48, dark: 0xFA4D66)
+    static let trainColor = Color(light: 0x4C8A12, dark: 0xC4F278)
+    static let habitsColor = Color(light: 0x14809F, dark: 0x66D9F2)
 
     var body: some View {
         GeometryReader { proxy in
@@ -42,7 +42,7 @@ struct TriRingsView: View {
             if value >= 1 {
                 Image(systemName: "checkmark")
                     .font(.system(size: lineWidth * 0.6, weight: .black))
-                    .foregroundStyle(.black.opacity(0.7))
+                    .foregroundStyle(Color(light: 0xFFFFFF, dark: 0x17191B))
                     .offset(y: -diameter / 2)
             }
         }

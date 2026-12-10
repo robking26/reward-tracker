@@ -1,26 +1,28 @@
 import SwiftUI
+import UIKit
 
 // The expressive layer used by the Gym and Kitchen: tinted icon tiles, chips, gradient hero cards, big rounded
 // numerals and capsule buttons. Each area has its own hue on top of the charcoal base; lime stays for progress.
 
 extension Palette {
     /// Kitchen: warm tangerine.
-    static let kitchen = Color(hex: 0xFFB36B)
+    static let kitchen = Color(light: 0xA9520A, dark: 0xFFB36B)
     /// Freezer and cold things.
-    static let frost = Color(hex: 0x8CCBFF)
+    static let frost = Color(light: 0x1D63A6, dark: 0x8CCBFF)
     /// Rehab and the knee.
-    static let rehab = Color(hex: 0xB8A5FF)
+    static let rehab = Color(light: 0x5B43C2, dark: 0xB8A5FF)
     /// Lunches and fresh food.
-    static let fresh = Color(hex: 0x7FE0C3)
-    static let rose = Color(hex: 0xFF9AA8)
-    /// A slightly lighter card used inside other cards.
-    static let inset = Color(hex: 0x2C3132)
+    static let fresh = Color(light: 0x0F7259, dark: 0x7FE0C3)
+    static let rose = Color(light: 0xB0344C, dark: 0xFF9AA8)
+    /// A slightly different card used inside other cards.
+    static let inset = Color(light: 0xF0F2ED, dark: 0x2C3132)
 }
 
 extension Font {
     /// Big rounded numerals and hero titles.
+    /// Scales with Dynamic Type, up to one and a half times, so large numbers grow without pushing everything off screen.
     static func display(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: min(UIFontMetrics(forTextStyle: .title1).scaledValue(for: size), size * 1.5), weight: weight, design: .rounded)
     }
 }
 

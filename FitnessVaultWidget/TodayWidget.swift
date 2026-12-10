@@ -46,12 +46,12 @@ struct TodayProvider: TimelineProvider {
 }
 
 enum WidgetPalette {
-    static let background = Color(.sRGB, red: 0x17 / 255, green: 0x19 / 255, blue: 0x1B / 255, opacity: 1)
-    static let elevated = Color(.sRGB, red: 0x30 / 255, green: 0x35 / 255, blue: 0x36 / 255, opacity: 1)
-    static let textPrimary = Color(.sRGB, red: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF3 / 255, opacity: 1)
-    static let textSecondary = Color(.sRGB, red: 0xA7 / 255, green: 0xB0 / 255, blue: 0xAA / 255, opacity: 1)
-    static let textTertiary = Color(.sRGB, red: 0x7F / 255, green: 0x88 / 255, blue: 0x84 / 255, opacity: 1)
-    static let accent = Color(.sRGB, red: 0xC5 / 255, green: 0xF2 / 255, blue: 0x77 / 255, opacity: 1)
+    static let background = Color(light: 0xF4F5F1, dark: 0x17191B)
+    static let elevated = Color(light: 0xE9ECE6, dark: 0x303536)
+    static let textPrimary = Color(light: 0x17191B, dark: 0xF5F5F3)
+    static let textSecondary = Color(light: 0x4E5652, dark: 0xA7B0AA)
+    static let textTertiary = Color(light: 0x5C6560, dark: 0x7F8884)
+    static let accent = Color(light: 0x3E7612, dark: 0xC5F277)
 }
 
 struct TodayWidgetView: View {
