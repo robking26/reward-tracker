@@ -11,8 +11,8 @@
 		<string>workout-processing</string>
 	</array>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Vaultality reads your heart rate and energy during workouts started from your iPhone.</string>
+	<string>75 Hard reads your heart rate and energy during workouts started from your iPhone.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Vaultality saves your gym sessions to Apple Health.</string>
+	<string>75 Hard saves your gym sessions to Apple Health.</string>
 </dict>
 </plist>
