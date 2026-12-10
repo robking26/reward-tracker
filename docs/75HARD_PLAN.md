@@ -405,6 +405,7 @@ HealthKit, widgets, notifications and the camera can only be checked on your iPh
 - **D29.** The plan starts on Friday 11 December 2026, not the 10th. Before then Today says when it starts and previews the first day's list; nothing is recorded, planned or reminded for the days before, and project forecasts count from the 11th.
 - **D30.** Every to-do says its number ("Walk 7,000 steps", "Exercise for 20 minutes", "Read 5 pages", "Drink 2.5 litres of water"). Until 1 February, Today ends with "Road to 1 February": each target now against its Day 1 target, and every mandatory Life Reset project's progress, tappable. Before the start, the preview lists the first day's full list, Life Reset tasks included.
 - **D31.** A job marked for a professional shows as the step due that day ("Get quotes: tidy the attic and clear the brick dust", a call or email), never as the whole job; every other task shows roughly how long it takes.
+- **D32.** Knee rehab is a daily morning to-do: the rehab session already in Train, which the physio has signed off. Tapping it opens the session and finishing ticks it off; touch and hold marks it done without the app. Paused on illness days; not one of the 75 Hard rules.
 - [x] M5 Progress
 - [x] M6 System
 - [x] M7 Challenge

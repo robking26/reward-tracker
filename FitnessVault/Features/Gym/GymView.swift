@@ -40,7 +40,7 @@ struct GymView: View {
                     CouchTo5KCard()
                     SwimLogCard()
 
-                    QuickTile(title: "General mobility", subtitle: "\(rehabSubtitle) · not physio-prescribed",
+                    QuickTile(title: "Knee rehab", subtitle: "\(rehabSubtitle) · your daily physio routine",
                               symbol: "figure.flexibility", tint: Palette.rehab) {
                         open(rehab: true)
                     }

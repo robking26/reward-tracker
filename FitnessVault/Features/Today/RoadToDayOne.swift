@@ -10,6 +10,7 @@ extension HabitOccurrence {
             return "Exercise for \(Int(target)) minutes"
         case "water": return "Drink \(Self.litres(target)) litres of water"
         case "reading": return "Read \(Int(target)) pages"
+        case "rehab": return "Knee rehab session"
         default: return title
         }
     }

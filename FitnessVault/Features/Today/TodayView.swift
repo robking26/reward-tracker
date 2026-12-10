@@ -256,6 +256,9 @@ private struct ChallengeAlertRow: View {
 /// A habit: tap once to do it. Water adds a glass, reading and exercise are marked done, the photo opens the camera.
 private struct HabitTodoRow: View {
     @Environment(LifeModel.self) private var life
+    @Environment(TrainingModel.self) private var training
+    @State private var showingRehab = false
+    @State private var rehabStarted = false
     let habit: HabitOccurrence
     @Binding var showingCamera: Bool
     @Binding var customAmount: HabitOccurrence?
@@ -286,7 +289,19 @@ private struct HabitTodoRow: View {
         .accessibilityHint(hint)
         .sensoryFeedback(.impact(weight: .light), trigger: tick)
         .sensoryFeedback(.success, trigger: done) { old, new in !old && new }
+        .fullScreenCover(isPresented: $showingRehab, onDismiss: {
+            // A rehab session started and finished from here ticks it off.
+            if rehabStarted && !training.isActive && !life.isDone(habit) { life.toggle(habit) }
+            rehabStarted = false
+        }) {
+            WorkoutFlowView(rehabOnly: true)
+        }
+        .onChange(of: training.isActive) { _, active in
+            if active && showingRehab { rehabStarted = true }
+        }
     }
+
+    private var isRehab: Bool { habit.id == "rehab" }
 
     /// Steps and the two challenge workouts are counted for you.
     private var automatic: Bool { habit.kind == .steps || habit.kind == .workouts }
@@ -310,6 +325,9 @@ private struct HabitTodoRow: View {
         case .photo:
             return done ? nil : "Tap to take it"
         case .check:
+            if isRehab && !done {
+                return habit.note ?? "Tap to start · \(training.makeRehabPlan().estimatedMinutes) min, your physio routine"
+            }
             return nil
         }
     }
@@ -320,6 +338,7 @@ private struct HabitTodoRow: View {
         case .workouts: "Opens Train."
         case .amount where habit.unit == "ml": "Adds \(Int(waterStep)) millilitres."
         case .photo: "Opens the camera."
+        case .check where isRehab: "Opens the knee rehab session. Touch and hold to mark it done."
         default: "Marks it done or not done."
         }
     }
@@ -327,6 +346,9 @@ private struct HabitTodoRow: View {
     @ViewBuilder private var menu: some View {
         if habit.kind == .amount || habit.kind == .minutes || habit.kind == .steps {
             Button("Enter an amount…", systemImage: "number") { customAmount = habit }
+        }
+        if isRehab && !life.isDone(habit) {
+            Button("Mark done", systemImage: "checkmark") { life.toggle(habit) }
         }
         if life.lastAction != nil {
             Button("Undo last", systemImage: "arrow.uturn.backward") { life.undo() }
@@ -346,7 +368,9 @@ private struct HabitTodoRow: View {
             if done { customAmount = habit }
             else { life.add(max(0, habit.target - (life.todayProgress[habit.id]?.value ?? 0)), to: habit) }
         case .check:
-            if habit.id == "journal" && !done { AppRouter.shared.sheet = .reflection } else { life.toggle(habit) }
+            if habit.id == "journal" && !done { AppRouter.shared.sheet = .reflection }
+            else if isRehab && !done && !training.isActive { showingRehab = true }
+            else { life.toggle(habit) }
         case .steps:
             customAmount = habit
         case .workouts:

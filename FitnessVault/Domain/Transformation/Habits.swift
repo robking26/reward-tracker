@@ -154,6 +154,9 @@ enum HabitCatalogue {
         // Morning
         add("teeth-am", "Brush teeth", "mouth", .morning, category: .personalCare)
         add("photo", "Progress photo", "camera", .morning, .photo, ring: .habits, category: .photo, challengeRule: challenge)
+        // The physio-approved knee routine (the rehab session in Train), every day. Paused when ill.
+        add("rehab", "Knee rehab", "figure.cooldown", .morning, suspended: schedule.type == .illness,
+            note: schedule.type == .illness ? "Paused while you're ill." : nil)
         add("breakfast", "Eat breakfast", "cup.and.saucer", .morning, category: .nutrition)
         add("groom", "Shave or trim, get dressed properly", "comb", .morning, category: .personalCare, essential: false)
         if day.weekday == settings.weighInWeekday {
