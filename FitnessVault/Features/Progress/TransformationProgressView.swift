@@ -9,6 +9,9 @@ struct TransformationProgressView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.m) {
+                    RingsCard()
+                    ReminderPermissionBanner()
+                    WeeklyFocusBanner()
                     Day75Card()
                     ChallengeCard()
                     WeekPointsCard()

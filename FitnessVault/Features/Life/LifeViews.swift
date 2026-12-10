@@ -10,6 +10,8 @@ struct LifeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.m) {
                     LifeResetHeader()
+                    if let risk = worstRisk { RiskBanner(forecast: risk) }
+                    if !life.todayPlan.dryOptions.isEmpty { DryDayPrompt() }
                     LifeResetSummaryLink()
                     ViewingPrepCard()
                     let mandatory = life.forecasts.filter { ProjectCatalogue.project($0.project).mandatory }
@@ -55,6 +57,13 @@ struct LifeView: View {
             }
             .navigationDestination(for: ProjectID.self) { ProjectDetailView(project: $0) }
         }
+    }
+
+    private var worstRisk: ProjectForecast? {
+        life.forecasts
+            .filter { ProjectCatalogue.project($0.project).mandatory || $0.project == .market }
+            .filter { [.offTrack, .atRisk, .blocked].contains($0.status) && $0.recommendation != nil }
+            .min { $0.status.severity < $1.status.severity }
     }
 }
 

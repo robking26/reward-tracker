@@ -1,71 +1,410 @@
 import PhotosUI
 import SwiftUI
 
-/// The daily operating screen: where you are, how you're doing, and the one next thing to do.
+/// Today is a to-do list: what's left, in the order you'd do it, then what's done. One tap does the obvious thing.
 struct TodayView: View {
     @Environment(LifeModel.self) private var life
     @Binding var showingSettings: Bool
-    @State private var inspecting: Ring?
     @State private var showingCamera = false
     @State private var openTask: ProjectTask?
     @State private var customAmount: HabitOccurrence?
     @State private var dayTypeSheet = false
+    @State private var challengeSheet = false
+    @State private var showingDone = false
+    @State private var showingOptional = false
 
     var body: some View {
+        let items = TodoItem.items(life)
+        let essentials = items.filter(\.counts)
+        let open = items.filter { !$0.isDone(life) }
+        let toDo = open.filter(\.counts)
+        let optional = open.filter { !$0.counts }
+        let done = items.filter { $0.isDone(life) }
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.m) {
-                    TodayHeader(dayTypeSheet: $dayTypeSheet)
-                    RingsCard(inspecting: $inspecting)
-                    ChallengeTodayCard()
-                    NextUpCard(showingCamera: $showingCamera, openTask: $openTask)
-                    ReminderPermissionBanner()
-                    WeeklyFocusBanner()
-                    if let risk = worstRisk {
-                        RiskBanner(forecast: risk)
+            List {
+                Section {
+                    TodaySummary(done: essentials.count - toDo.count, total: essentials.count)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: Spacing.xxs, bottom: Spacing.xs, trailing: Spacing.xxs))
+                    if life.challengeDecision != nil || life.challengeResult(on: life.today.plus(-1))?.state == .awaitingReview {
+                        ChallengeAlertRow { challengeSheet = true }
                     }
-                    if !life.todayPlan.dryOptions.isEmpty {
-                        DryDayPrompt()
+                }
+
+                Section {
+                    if toDo.isEmpty {
+                        Label("All done for today", systemImage: "checkmark.seal.fill")
+                            .font(.headline)
+                            .foregroundStyle(Palette.success)
+                            .padding(.vertical, Spacing.xs)
                     }
-                    ForEach(DayPart.allCases, id: \.self) { part in
-                        let habits = life.todayHabits.filter { $0.part == part }
-                        if !habits.isEmpty {
-                            ChecklistSection(part: part, habits: habits, showingCamera: $showingCamera, customAmount: $customAmount)
+                    ForEach(toDo) { row($0) }
+                } header: {
+                    Text("To do")
+                }
+
+                if !optional.isEmpty {
+                    Section {
+                        DisclosureGroup(isExpanded: $showingOptional) {
+                            ForEach(optional) { row($0) }
+                        } label: {
+                            Text("If you have time (\(optional.count))").foregroundStyle(Palette.textSecondary)
                         }
                     }
-                    if !life.plannedTasks().isEmpty || life.todayPlan.laundry {
-                        TodayTasksSection(openTask: $openTask)
-                    }
-                    if life.mode == .reset || life.mode == .build {
-                        LifeResetStrip()
-                    }
-                    LifeResetSummaryLink()
-                    UpcomingMilestone()
                 }
-                .padding(.horizontal, Spacing.page)
-                .padding(.bottom, Spacing.xxl * 2)
+
+                if !done.isEmpty {
+                    Section {
+                        DisclosureGroup(isExpanded: $showingDone) {
+                            ForEach(done) { row($0) }
+                        } label: {
+                            Text("Done (\(done.count))").foregroundStyle(Palette.textSecondary)
+                        }
+                    }
+                }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .pageBackground()
+            .animation(.snappy, value: done.map(\.id))
             .navigationTitle("Today")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dayTypeSheet = true } label: {
+                        Label(life.todaySchedule.type.title, systemImage: life.todaySchedule.type.symbol)
+                    }
+                    .accessibilityHint("Change today's type")
+                }
                 ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton(isPresented: $showingSettings) }
             }
             .navigationDestination(for: ProjectID.self) { ProjectDetailView(project: $0) }
             .overlay(alignment: .bottom) { UndoBar() }
-            .sheet(item: $inspecting) { RingDetailSheet(ring: $0) }
             .sheet(item: $openTask) { TaskDetailSheet(task: $0) }
             .sheet(item: $customAmount) { CustomAmountSheet(habit: $0) }
             .sheet(isPresented: $dayTypeSheet) { DayEditorSheet(day: life.today) }
+            .sheet(isPresented: $challengeSheet) {
+                NavigationStack {
+                    ScrollView { ChallengeTodayCard().padding(Spacing.page) }
+                        .pageBackground()
+                        .navigationTitle("75 Hard")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { challengeSheet = false } } }
+                }
+                .presentationDetents([.medium, .large])
+            }
             .fullScreenCover(isPresented: $showingCamera) { PhotoCaptureView() }
         }
     }
 
-    private var worstRisk: ProjectForecast? {
-        life.forecasts
-            .filter { ProjectCatalogue.project($0.project).mandatory || $0.project == .market }
-            .filter { [.offTrack, .atRisk, .blocked].contains($0.status) && $0.recommendation != nil }
-            .min { $0.status.severity < $1.status.severity }
+    @ViewBuilder private func row(_ item: TodoItem) -> some View {
+        switch item {
+        case .habit(let habit):
+            HabitTodoRow(habit: habit, showingCamera: $showingCamera, customAmount: $customAmount)
+        case .task(let task, let planned):
+            TaskTodoRow(task: task, item: planned, openTask: $openTask)
+        case .laundry:
+            LaundryTodoRow()
+        }
+    }
+}
+
+/// One line on Today's list.
+enum TodoItem: Identifiable {
+    case habit(HabitOccurrence)
+    case task(ProjectTask, PlannedItem)
+    case laundry
+
+    var id: String {
+        switch self {
+        case .habit(let habit): "habit.\(habit.id)"
+        case .task(let task, _): "task.\(task.id)"
+        case .laundry: "laundry"
+        }
+    }
+
+    /// Essentials and planned tasks count towards "x of y done"; optional habits don't.
+    var counts: Bool {
+        if case .habit(let habit) = self { return habit.essential }
+        return true
+    }
+
+    @MainActor func isDone(_ life: LifeModel) -> Bool {
+        switch self {
+        case .habit(let habit): life.isDone(habit)
+        case .task(let task, _): life.taskState(task.id).isClosed
+        case .laundry: false
+        }
+    }
+
+    /// Morning habits, daytime habits, today's tasks, then the evening. Paused habits are left off.
+    @MainActor static func items(_ life: LifeModel) -> [TodoItem] {
+        let habits = life.todayHabits.filter(\.isCounted)
+        var list = habits.filter { $0.part != .evening }.map(TodoItem.habit)
+        list += life.todayPlan.items.compactMap { item in ProjectCatalogue.task(item.taskID).map { TodoItem.task($0, item) } }
+        if life.todayPlan.laundry { list.append(.laundry) }
+        list += habits.filter { $0.part == .evening }.map(TodoItem.habit)
+        return list
+    }
+}
+
+private struct TodaySummary: View {
+    @Environment(LifeModel.self) private var life
+    let done: Int
+    let total: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(life.timeline.countdown(on: life.today) + "  ·  \(done) of \(total) done")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.textSecondary)
+            ThinProgressBar(progress: total > 0 ? Double(done) / Double(total) : 1)
+            ForEach(life.todaySchedule.commitments) { commitment in
+                Label([commitment.timeText, commitment.title].compactMap { $0 }.joined(separator: "  "),
+                      systemImage: commitment.kind.symbol)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ChallengeAlertRow: View {
+    @Environment(LifeModel.self) private var life
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.s) {
+                Image(systemName: "flag.fill").foregroundStyle(Palette.warning)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let decision = life.challengeDecision {
+                        Text("Day \(decision.number) needs a decision").foregroundStyle(Palette.textPrimary)
+                    } else {
+                        Text("Yesterday is still open").foregroundStyle(Palette.textPrimary)
+                    }
+                    Text("Nothing is lost. Tap to choose.").font(.caption).foregroundStyle(Palette.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.textTertiary)
+            }
+        }
+    }
+}
+
+// MARK: - Rows
+
+/// A habit: tap once to do it. Water adds a glass, reading and exercise are marked done, the photo opens the camera.
+private struct HabitTodoRow: View {
+    @Environment(LifeModel.self) private var life
+    let habit: HabitOccurrence
+    @Binding var showingCamera: Bool
+    @Binding var customAmount: HabitOccurrence?
+    @State private var tick = 0
+
+    var body: some View {
+        let progress = life.todayProgress[habit.id]
+        let done = Scoring.isDone(habit, progress)
+        Button(action: tap) {
+            HStack(spacing: Spacing.s) {
+                TickCircle(done: done, fraction: Scoring.fraction(habit, progress), symbol: automatic ? habit.symbol : nil)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(habit.title)
+                        .foregroundStyle(done ? Palette.textTertiary : Palette.textPrimary)
+                        .strikethrough(done, color: Palette.textTertiary)
+                    if let detail = detail(progress, done: done) {
+                        Text(detail).font(.caption).foregroundStyle(Palette.textSecondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { menu }
+        .accessibilityLabel(habit.title)
+        .accessibilityValue(done ? "Done" : (detail(progress, done: done) ?? "Not done"))
+        .accessibilityHint(hint)
+        .sensoryFeedback(.impact(weight: .light), trigger: tick)
+        .sensoryFeedback(.success, trigger: done) { old, new in !old && new }
+    }
+
+    /// Steps and the two challenge workouts are counted for you.
+    private var automatic: Bool { habit.kind == .steps || habit.kind == .workouts }
+
+    private var waterStep: Double { habit.quickAdds.dropFirst().first ?? habit.quickAdds.first ?? 250 }
+
+    private func detail(_ progress: HabitProgress?, done: Bool) -> String? {
+        let value = progress?.value ?? 0
+        switch habit.kind {
+        case .steps:
+            if progress?.hasData == false { return "Counted by Apple Health" }
+            return "\(Int(value).formatted()) of \(Int(habit.target).formatted())"
+        case .workouts:
+            return "\(min(Int(value), Int(habit.target))) of \(Int(habit.target)) · 45 min each, counted from Train and Health"
+        case .amount where habit.unit == "ml":
+            return done ? nil : "\(Int(value).formatted()) of \(Int(habit.target).formatted()) ml · tap for +\(Int(waterStep))"
+        case .amount, .minutes:
+            return done ? nil : "\(Int(habit.target)) \(habit.unit)" + (value > 0 ? " · \(Int(value)) so far" : "")
+        case .photo:
+            return done ? nil : "Tap to take it"
+        case .check:
+            return nil
+        }
+    }
+
+    private var hint: String {
+        switch habit.kind {
+        case .steps: "Counted by Apple Health. Touch and hold to enter steps."
+        case .workouts: "Opens Train."
+        case .amount where habit.unit == "ml": "Adds \(Int(waterStep)) millilitres."
+        case .photo: "Opens the camera."
+        default: "Marks it done or not done."
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        if habit.kind == .amount || habit.kind == .minutes || habit.kind == .steps {
+            Button("Enter an amount…", systemImage: "number") { customAmount = habit }
+        }
+        if life.lastAction != nil {
+            Button("Undo last", systemImage: "arrow.uturn.backward") { life.undo() }
+        }
+    }
+
+    private func tap() {
+        tick += 1
+        let done = life.isDone(habit)
+        switch habit.kind {
+        case .photo:
+            if done { life.toggle(habit) } else { showingCamera = true }
+        case .amount where habit.unit == "ml":
+            if done { customAmount = habit } else { life.add(waterStep, to: habit) }
+        case .amount, .minutes:
+            // Reading and exercise: one tap means "did it". Anything partial goes in with touch and hold.
+            if done { customAmount = habit }
+            else { life.add(max(0, habit.target - (life.todayProgress[habit.id]?.value ?? 0)), to: habit) }
+        case .check:
+            if habit.id == "journal" && !done { AppRouter.shared.sheet = .reflection } else { life.toggle(habit) }
+        case .steps:
+            customAmount = habit
+        case .workouts:
+            AppRouter.shared.tab = .train
+        }
+    }
+}
+
+/// A planned Life Reset task: tap to mark it done (or move an arrangement on). Swipe for later.
+private struct TaskTodoRow: View {
+    @Environment(LifeModel.self) private var life
+    let task: ProjectTask
+    let item: PlannedItem
+    @Binding var openTask: ProjectTask?
+    @State private var tick = 0
+
+    var body: some View {
+        let state = life.taskState(task.id)
+        let done = state.isClosed
+        let arranging = item.arranging && !done
+        HStack(spacing: Spacing.s) {
+            Button {
+                tick += 1
+                if done { life.reopen(task) }
+                else if arranging, let next = state.stage.next { life.setStage(task, next) }
+                else { life.complete(task) }
+            } label: {
+                HStack(spacing: Spacing.s) {
+                    TickCircle(done: done, fraction: 0, symbol: arranging ? "phone" : nil)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(arranging ? "Arrange: \(task.title)" : task.title)
+                            .foregroundStyle(done ? Palette.textTertiary : Palette.textPrimary)
+                            .strikethrough(done, color: Palette.textTertiary)
+                            .multilineTextAlignment(.leading)
+                        Text(subtitle(state, arranging: arranging)).font(.caption).foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(done ? "Marks it not done" : (arranging ? state.stage.nextStep : "Marks it done"))
+            Button { openTask = task } label: {
+                Image(systemName: "info.circle").foregroundStyle(Palette.textTertiary).frame(width: 36, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Details for \(task.title)")
+        }
+        .swipeActions(edge: .trailing) {
+            if !done {
+                Button("Tomorrow", systemImage: "arrow.right") { life.postpone(task, to: life.today.plus(1)) }
+                    .tint(Palette.frost)
+            }
+        }
+        .sensoryFeedback(.success, trigger: tick)
+    }
+
+    private func subtitle(_ state: TaskState, arranging: Bool) -> String {
+        var parts = [task.project == .finances ? "Finances" : ProjectCatalogue.project(task.project).title]
+        if arranging { parts.append(state.stage.nextStep) } else if item.hours > 0 { parts.append(PlanFormat.hours(item.hours)) }
+        if task.needsBecky { parts.append("with Becky") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+private struct LaundryTodoRow: View {
+    @Environment(LifeModel.self) private var life
+    @State private var tick = 0
+
+    var body: some View {
+        let laundry = life.state.laundry
+        Button {
+            tick += 1
+            life.advanceLaundry()
+        } label: {
+            HStack(spacing: Spacing.s) {
+                TickCircle(done: false, fraction: Double(laundry.loadsDone) / Double(LaundryState.backlog), symbol: "washer")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Laundry: \(laundry.nextAction.lowercased())").foregroundStyle(Palette.textPrimary)
+                    Text("\(laundry.loadsDone) of \(LaundryState.backlog) loads put away").font(.caption).foregroundStyle(Palette.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(laundry.nextAction)
+        .sensoryFeedback(.success, trigger: tick)
+    }
+}
+
+/// The round tick: empty, filling as you go, or ticked. A symbol inside for things counted for you.
+private struct TickCircle: View {
+    let done: Bool
+    let fraction: Double
+    var symbol: String?
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(done ? Color.clear : Palette.border, lineWidth: 2)
+                .background(Circle().fill(done ? Palette.accent : Color.clear))
+            if done {
+                Image(systemName: "checkmark").font(.system(size: 14, weight: .heavy)).foregroundStyle(Palette.onAccent)
+            } else {
+                if fraction > 0 {
+                    Circle()
+                        .trim(from: 0, to: min(1, fraction))
+                        .stroke(Palette.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.textSecondary)
+                }
+            }
+        }
+        .frame(width: 30, height: 30)
+        .padding(.vertical, Spacing.xxs)
+        .accessibilityHidden(true)
     }
 }
 
@@ -81,53 +420,13 @@ extension Ring: Identifiable {
     }
 }
 
-// MARK: - Header
-
-private struct TodayHeader: View {
-    @Environment(LifeModel.self) private var life
-    @Binding var dayTypeSheet: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(life.today.longTitle)
-                .font(.display(28))
-                .foregroundStyle(Palette.textPrimary)
-            HStack(spacing: Spacing.xs) {
-                Chip(text: life.mode == .execute ? "75 Hard" : life.phase.title, symbol: "flag.fill", tint: Palette.accent,
-                     fill: Palette.accent.opacity(0.14))
-                Button {
-                    dayTypeSheet = true
-                } label: {
-                    Chip(text: life.todaySchedule.type.title, symbol: life.todaySchedule.type.symbol)
-                }
-                .accessibilityHint("Change today's type")
-            }
-            Text(life.timeline.countdown(on: life.today))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.textSecondary)
-            + Text(life.timeline.secondaryCountdown(on: life.today).map { "  ·  \($0)" } ?? "")
-                .font(.subheadline)
-                .foregroundStyle(Palette.textTertiary)
-            ForEach(life.todaySchedule.commitments) { commitment in
-                Label {
-                    Text([commitment.timeText, commitment.title].compactMap { $0 }.joined(separator: "  "))
-                } icon: {
-                    Image(systemName: commitment.kind.symbol)
-                }
-                .font(.footnote)
-                .foregroundStyle(Palette.textSecondary)
-            }
-        }
-        .padding(.top, Spacing.xs)
-    }
-}
-
 // MARK: - Rings and points
 
-private struct RingsCard: View {
+/// Today's rings and points. Lives on Progress; Today is just the list.
+struct RingsCard: View {
     @Environment(LifeModel.self) private var life
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Binding var inspecting: Ring?
+    @State private var inspecting: Ring?
 
     var body: some View {
         let rings = life.rings
@@ -166,6 +465,7 @@ private struct RingsCard: View {
         }
         .surface()
         .sensoryFeedback(.success, trigger: rings.values.allSatisfy { $0 >= 1 } && rings.count == 3)
+        .sheet(item: $inspecting) { RingDetailSheet(ring: $0) }
     }
 }
 
@@ -248,119 +548,9 @@ private struct RingDetailSheet: View {
     }
 }
 
-// MARK: - Next up
-
-private struct NextUpCard: View {
-    @Environment(LifeModel.self) private var life
-    @Binding var showingCamera: Bool
-    @Binding var openTask: ProjectTask?
-    @State private var tick = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            Text("NEXT UP")
-                .font(.caption.weight(.bold))
-                .tracking(1)
-                .foregroundStyle(Palette.accent)
-            content
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .heroCard(tint: Palette.accent)
-        .sensoryFeedback(.impact(weight: .medium), trigger: tick)
-    }
-
-    @ViewBuilder private var content: some View {
-        switch life.nextUp {
-        case .habit(let id):
-            if let habit = life.todayHabits.first(where: { $0.id == id }) {
-                Label(habit.title, systemImage: habit.symbol)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Palette.textPrimary)
-                if let text = Scoring.remainingText(habit, life.todayProgress[habit.id]) {
-                    Text(text).font(.subheadline).foregroundStyle(Palette.textSecondary)
-                }
-                Button(actionTitle(habit)) { act(habit) }
-                    .buttonStyle(PrimaryButtonStyle())
-            }
-        case .task(let id):
-            if let task = ProjectCatalogue.task(id) {
-                let item = life.todayPlan.items.first { $0.taskID == id }
-                Label(item?.arranging == true ? "Arrange: \(task.title)" : task.title, systemImage: ProjectCatalogue.project(task.project).symbol)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Palette.textPrimary)
-                Text(taskSubtitle(task, item))
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.textSecondary)
-                HStack {
-                    Button(item?.arranging == true ? life.taskState(id).stage.nextStep : "Done") {
-                        tick += 1
-                        if item?.arranging == true, let next = life.taskState(id).stage.next {
-                            life.setStage(task, next)
-                        } else {
-                            life.complete(task)
-                        }
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    Button("Details") { openTask = task }
-                        .buttonStyle(SecondaryButtonStyle())
-                }
-            }
-        case .laundry:
-            let laundry = life.state.laundry
-            Label("Laundry: \(laundry.nextAction.lowercased())", systemImage: "washer")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Palette.textPrimary)
-            Text("Load \(laundry.loadsDone + 1) of \(LaundryState.backlog). A load counts once it's put away.")
-                .font(.subheadline)
-                .foregroundStyle(Palette.textSecondary)
-            Button(laundry.nextAction) {
-                tick += 1
-                life.advanceLaundry()
-            }
-            .buttonStyle(PrimaryButtonStyle())
-        case .allDone:
-            Label("Everything planned for today is done", systemImage: "checkmark.seal.fill")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Palette.textPrimary)
-            Text(life.completion >= 1 ? "A complete day. Rest, see Becky, read a little more if you want to."
-                 : "The rest can wait for tomorrow.")
-                .font(.subheadline)
-                .foregroundStyle(Palette.textSecondary)
-        }
-    }
-
-    private func taskSubtitle(_ task: ProjectTask, _ item: PlannedItem?) -> String {
-        var parts = [ProjectCatalogue.project(task.project).title]
-        if let item, item.hours > 0 { parts.append(PlanFormat.hours(item.hours)) }
-        if task.needsBecky { parts.append("with Becky") }
-        if let person = task.withPerson { parts.append("with \(person)") }
-        return parts.joined(separator: " · ")
-    }
-
-    private func actionTitle(_ habit: HabitOccurrence) -> String {
-        switch habit.kind {
-        case .photo: "Take photo"
-        case .amount: "+\(Int(habit.quickAdds.dropFirst().first ?? habit.quickAdds.first ?? 1)) \(habit.unit)"
-        case .minutes: "Log \(Int(habit.quickAdds.dropFirst().first ?? 30)) min"
-        case .check, .steps: "Done"
-        case .workouts: "Log on the Train tab"
-        }
-    }
-
-    private func act(_ habit: HabitOccurrence) {
-        tick += 1
-        switch habit.kind {
-        case .photo: showingCamera = true
-        case .amount, .minutes: life.add(habit.quickAdds.dropFirst().first ?? habit.quickAdds.first ?? 1, to: habit)
-        case .check, .steps: life.toggle(habit)
-        case .workouts: break
-        }
-    }
-}
-
 // MARK: - Risk and weather
 
-private struct RiskBanner: View {
+struct RiskBanner: View {
     let forecast: ProjectForecast
 
     var body: some View {
@@ -374,7 +564,7 @@ private struct RiskBanner: View {
     }
 }
 
-private struct DryDayPrompt: View {
+struct DryDayPrompt: View {
     @Environment(LifeModel.self) private var life
 
     var body: some View {
@@ -397,172 +587,6 @@ private struct DryDayPrompt: View {
                 .tint(Palette.kitchen)
         }
         .surface()
-    }
-}
-
-// MARK: - Checklist
-
-private struct ChecklistSection: View {
-    @Environment(LifeModel.self) private var life
-    let part: DayPart
-    let habits: [HabitOccurrence]
-    @Binding var showingCamera: Bool
-    @Binding var customAmount: HabitOccurrence?
-
-    var body: some View {
-        let progress = life.todayProgress
-        let sorted = habits.enumerated().sorted { a, b in
-            let doneA = Scoring.isDone(a.element, progress[a.element.id]) || !a.element.isCounted
-            let doneB = Scoring.isDone(b.element, progress[b.element.id]) || !b.element.isCounted
-            return doneA == doneB ? a.offset < b.offset : !doneA
-        }.map(\.element)
-        let done = habits.filter { Scoring.isDone($0, progress[$0.id]) }.count
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(part.title)
-                    .font(.headline)
-                    .foregroundStyle(Palette.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Text("\(done) of \(habits.count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(Palette.textTertiary)
-            }
-            .padding(.bottom, Spacing.xs)
-            ForEach(sorted) { habit in
-                HabitRow(habit: habit, showingCamera: $showingCamera, customAmount: $customAmount)
-                if habit.id != sorted.last?.id { RowDivider() }
-            }
-        }
-        .surface()
-        .animation(.snappy, value: progress)
-    }
-}
-
-private struct HabitRow: View {
-    @Environment(LifeModel.self) private var life
-    let habit: HabitOccurrence
-    @Binding var showingCamera: Bool
-    @Binding var customAmount: HabitOccurrence?
-    @State private var tick = 0
-
-    var body: some View {
-        let progress = life.todayProgress[habit.id]
-        let done = Scoring.isDone(habit, progress)
-        HStack(spacing: Spacing.s) {
-            Button(action: primary) {
-                ZStack {
-                    Circle()
-                        .stroke(done ? Color.clear : Palette.border, lineWidth: 2)
-                        .background(Circle().fill(done ? Palette.accent : Color.clear))
-                    if done {
-                        Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Palette.onAccent)
-                    } else if habit.kind == .amount || habit.kind == .minutes || habit.kind == .steps || habit.kind == .workouts {
-                        Circle()
-                            .trim(from: 0, to: Scoring.fraction(habit, progress))
-                            .stroke(Palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
-                }
-                .frame(width: 28, height: 28)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!habit.isCounted || habit.kind == .steps || habit.kind == .workouts)
-            .accessibilityLabel(habit.title)
-            .accessibilityValue(done ? "Done" : (Scoring.remainingText(habit, progress) ?? "Not done"))
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(habit.title)
-                        .font(.body)
-                        .foregroundStyle(done || !habit.isCounted ? Palette.textTertiary : Palette.textPrimary)
-                        .strikethrough(done && habit.kind == .check, color: Palette.textTertiary)
-                    if habit.challenge {
-                        Image(systemName: "flame.fill").font(.caption2).foregroundStyle(Palette.kitchen)
-                            .accessibilityLabel("Challenge rule")
-                    }
-                    if !habit.essential {
-                        Text("optional").font(.caption2).foregroundStyle(Palette.textTertiary)
-                    }
-                }
-                if let detail = detail(progress) {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(Palette.textSecondary)
-                }
-            }
-            Spacer(minLength: 0)
-            if habit.isCounted && !done && (habit.kind == .amount || habit.kind == .minutes) {
-                HStack(spacing: 6) {
-                    ForEach(habit.quickAdds.prefix(habit.kind == .amount && habit.unit == "ml" ? 2 : 2), id: \.self) { amount in
-                        Button("+\(Int(amount))") {
-                            tick += 1
-                            life.add(amount, to: habit)
-                        }
-                        .font(.footnote.weight(.semibold).monospacedDigit())
-                        .lineLimit(1)
-                        .fixedSize()
-                        .buttonStyle(.bordered)
-                        .tint(Palette.accent)
-                        .accessibilityLabel("Add \(Int(amount)) \(habit.unit)")
-                    }
-                }
-            }
-        }
-        .padding(.vertical, 2)
-        .contextMenu { menu }
-        .sensoryFeedback(.impact(weight: .light), trigger: tick)
-        .sensoryFeedback(.success, trigger: done) { old, new in !old && new }
-    }
-
-    private func detail(_ progress: HabitProgress?) -> String? {
-        if !habit.isCounted { return habit.note }
-        switch habit.kind {
-        case .workouts:
-            let value = Int(progress?.value ?? 0)
-            return "\(min(value, Int(habit.target))) / \(Int(habit.target)) workouts" + (habit.note.map { " · \($0)" } ?? "")
-        case .amount, .minutes, .steps:
-            let value = progress?.value ?? 0
-            let shown = habit.unit == "ml" ? "\(Int(value)) / \(Int(habit.target)) ml"
-                : "\(Int(value).formatted()) / \(Int(habit.target).formatted()) \(habit.unit)"
-            if habit.kind == .steps && progress?.hasData == false { return "No data from Apple Health yet" }
-            return shown + (habit.note.map { " · \($0)" } ?? "")
-        case .check, .photo:
-            return habit.note
-        }
-    }
-
-    @ViewBuilder private var menu: some View {
-        if habit.kind == .amount || habit.kind == .minutes || habit.kind == .steps {
-            Button("Enter an amount…", systemImage: "number") { customAmount = habit }
-        }
-        if habit.kind == .photo {
-            Button("Take photo", systemImage: "camera") { showingCamera = true }
-        }
-        if life.lastAction != nil {
-            Button("Undo last", systemImage: "arrow.uturn.backward") { life.undo() }
-        }
-    }
-
-    private func primary() {
-        tick += 1
-        switch habit.kind {
-        case .photo:
-            if life.isDone(habit) { life.toggle(habit) } else { showingCamera = true }
-        case .amount, .minutes:
-            if life.isDone(habit) { customAmount = habit } else { life.add(habit.quickAdds.first ?? 1, to: habit) }
-        case .check:
-            // The journal habit opens the reflection; it's ticked by writing one.
-            if habit.id == "journal" && !life.isDone(habit) {
-                AppRouter.shared.sheet = .reflection
-            } else {
-                life.toggle(habit)
-            }
-        case .steps, .workouts:
-            break
-        }
     }
 }
 
@@ -632,123 +656,6 @@ private struct UndoBar: View {
     }
 }
 
-// MARK: - Today's Life Reset work
-
-private struct TodayTasksSection: View {
-    @Environment(LifeModel.self) private var life
-    @Binding var openTask: ProjectTask?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Life Reset today")
-                    .font(.headline)
-                    .foregroundStyle(Palette.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                let hours = life.todayPlan.items.reduce(0) { $0 + $1.hours }
-                if hours > 0 {
-                    Text("about \(PlanFormat.hours(hours))")
-                        .font(.caption)
-                        .foregroundStyle(Palette.textTertiary)
-                }
-            }
-            .padding(.bottom, Spacing.xs)
-            let items = life.todayPlan.items
-            ForEach(items) { item in
-                if let task = ProjectCatalogue.task(item.taskID) {
-                    TaskRow(task: task, item: item, openTask: $openTask)
-                    RowDivider()
-                }
-            }
-            if life.todayPlan.laundry {
-                LaundryRow()
-            }
-        }
-        .surface()
-    }
-}
-
-struct TaskRow: View {
-    @Environment(LifeModel.self) private var life
-    let task: ProjectTask
-    var item: PlannedItem?
-    @Binding var openTask: ProjectTask?
-    @State private var tick = 0
-
-    var body: some View {
-        let state = life.taskState(task.id)
-        let done = state.isClosed
-        let arranging = item?.arranging ?? (LifePlanner.isDelegated(task, state) && state.stage < .booked)
-        HStack(spacing: Spacing.s) {
-            Button {
-                tick += 1
-                if done { life.reopen(task) }
-                else if arranging, let next = state.stage.next { life.setStage(task, next) }
-                else { life.complete(task) }
-            } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : (arranging ? "phone.circle" : "circle"))
-                    .font(.system(size: 26))
-                    .foregroundStyle(done ? Palette.accent : Palette.textTertiary)
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(done ? "Reopen" : (arranging ? state.stage.nextStep : "Mark done"))
-
-            Button { openTask = task } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(arranging && !done ? "Arrange: \(task.title)" : task.title)
-                        .font(.body)
-                        .foregroundStyle(done ? Palette.textTertiary : Palette.textPrimary)
-                        .multilineTextAlignment(.leading)
-                    Text(subtitle(state, arranging: arranging))
-                        .font(.caption)
-                        .foregroundStyle(Palette.textSecondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if !done {
-                Menu {
-                    if !arranging, let item, item.hours < task.hours - state.hoursDone {
-                        Button("Did \(PlanFormat.hours(item.hours)) on it", systemImage: "clock") { life.workedOn(task, hours: item.hours) }
-                    }
-                    Button("Later today", systemImage: "arrow.down") { life.laterToday(task) }
-                    Button("Tomorrow", systemImage: "arrow.right") { life.postpone(task, to: life.today.plus(1)) }
-                    Button("Blocked…", systemImage: "hand.raised") { openTask = task }
-                    if task.delegable {
-                        Button(LifePlanner.isDelegated(task, state) ? "Do it myself" : "Get professionals in", systemImage: "person.2") {
-                            life.setDelegated(task, !LifePlanner.isDelegated(task, state))
-                        }
-                    }
-                    if !ProjectCatalogue.project(task.project).mandatory {
-                        Button("Skip", systemImage: "forward") { life.skip(task) }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .foregroundStyle(Palette.textSecondary)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("More options")
-            }
-        }
-        .sensoryFeedback(.success, trigger: tick)
-    }
-
-    private func subtitle(_ state: TaskState, arranging: Bool) -> String {
-        var parts: [String] = [ProjectCatalogue.project(task.project).title]
-        if arranging { parts.append(state.stage.nextStep) }
-        else if let item, item.hours > 0 { parts.append(PlanFormat.hours(item.hours)) }
-        if state.hoursDone > 0 && !state.isClosed { parts.append("\(PlanFormat.hours(task.hours - state.hoursDone)) left") }
-        if task.needsBecky { parts.append("with Becky") }
-        if let person = task.withPerson { parts.append("with \(person)") }
-        if task.needsDry { parts.append("needs a dry day") }
-        return parts.joined(separator: " · ")
-    }
-}
-
 struct LaundryRow: View {
     @Environment(LifeModel.self) private var life
     @State private var tick = 0
@@ -777,33 +684,6 @@ struct LaundryRow: View {
         }
         .padding(.vertical, Spacing.xxs)
         .sensoryFeedback(.success, trigger: tick)
-    }
-}
-
-// MARK: - Compact Life Reset
-
-private struct LifeResetStrip: View {
-    @Environment(LifeModel.self) private var life
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            HStack {
-                Text("Life Reset")
-                    .font(.headline)
-                    .foregroundStyle(Palette.textPrimary)
-                Spacer()
-                Text("\(Int((life.overallCompletion * 100).rounded()))% · \(life.today.days(to: Timeline.lloydsStart)) days to Lloyds")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(Palette.textSecondary)
-            }
-            ForEach(life.forecasts.filter { ProjectCatalogue.project($0.project).mandatory }, id: \.project) { forecast in
-                NavigationLink(value: forecast.project) {
-                    ProjectProgressLine(forecast: forecast)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .surface()
     }
 }
 
@@ -864,30 +744,6 @@ extension ProjectID {
         case .health: Palette.rose
         case .market: Palette.accent
         case .stretch: Palette.textSecondary
-        }
-    }
-}
-
-// MARK: - Milestone
-
-private struct UpcomingMilestone: View {
-    @Environment(LifeModel.self) private var life
-
-    var body: some View {
-        if let next = life.timeline.milestones.first(where: { $0.day >= life.today }) {
-            let days = life.today.days(to: next.day)
-            HStack(spacing: Spacing.s) {
-                Image(systemName: next.kind == .challenge ? "flame" : (next.kind == .personal ? "heart" : "flag.checkered"))
-                    .foregroundStyle(Palette.textSecondary)
-                Text(next.title)
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.textPrimary)
-                Spacer()
-                Text(days == 0 ? "Today" : "\(next.day.shortTitle) · \(days) day\(days == 1 ? "" : "s")")
-                    .font(.caption)
-                    .foregroundStyle(Palette.textSecondary)
-            }
-            .padding(.horizontal, Spacing.xxs)
         }
     }
 }

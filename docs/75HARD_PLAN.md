@@ -401,6 +401,7 @@ HealthKit, widgets, notifications and the camera can only be checked on your iPh
 - **D25.** After Day 75, maintenance targets apply (10,000 steps, one 45-minute session, 2.5 litres, ten pages by default), all editable in Settings. The Day 75 screen leads with behaviours; weight is shown as one measure among many, and the shareable summary is text only.
 - **D26.** Light and dark mode both supported, following the system by default (Settings › Appearance can fix either). In light mode the accent becomes a deep green and every text colour meets WCAG AA on its background; rings and widgets follow too. Status is never shown by colour alone.
 - **D27.** Big numbers scale with Dynamic Type up to one and a half times so the layout holds. Wall-clock times (reminders, the 10:00 review cut-off) are worked out on the UK clock, so they stay right when the clocks change, and the day's plan restarts at midnight even if the app stays open.
+- **D28.** Today is a to-do list and nothing else: a one-line summary ("Day 3 of 75 · 4 of 13 done"), then what's left in the order you'd do it (morning, daytime, today's tasks, evening), with optional habits and finished items folded away underneath. One tap does the obvious thing: tick it, add a glass of water, take the photo, mark the reading done, open Train for workouts. Touch and hold to enter an exact amount; swipe a task to move it to tomorrow. Rings and points moved to Progress; risks and dry-day prompts to Life.
 - [x] M5 Progress
 - [x] M6 System
 - [x] M7 Challenge
