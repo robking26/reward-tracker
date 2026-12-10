@@ -1,0 +1,606 @@
+import Foundation
+import Observation
+import SwiftData
+import WidgetKit
+
+/// The single source of truth for the transformation: habits, rings, points, the Life Reset projects and the day's plan.
+/// Planning and scoring are pure (Domain/Transformation); this class stores what you do and keeps the plan current.
+@Observable
+@MainActor
+final class LifeModel {
+    let now: () -> Date
+    private let context: ModelContext
+    /// False for the debug date preview, which must never touch real records or the widget.
+    let isLive: Bool
+
+    /// Apple Health's numbers for a day (steps, exercise), or nil when Health has nothing for it yet.
+    @ObservationIgnored var healthMetrics: (DayKey) -> DailyMetrics? = { _ in nil }
+    @ObservationIgnored var kneeStatus: () -> KneeStatus = { .settled }
+    @ObservationIgnored var journaled: (DayKey) -> Bool = { _ in false }
+
+    private(set) var state = LifeState()
+    private(set) var forecasts: [ProjectForecast] = []
+    private(set) var photoDays: Set<String> = []
+    /// The last thing you did, for the undo bar.
+    private(set) var lastAction: LastAction?
+    private var logs: [HabitLogRecord] = []
+    private var snapshots: [String: DaySnapshotRecord] = [:]
+    private var stateRecord: LifeStateRecord?
+    private var started = false
+    @ObservationIgnored private var habitCache: [String: [HabitOccurrence]] = [:]
+
+    struct LastAction: Identifiable, Equatable {
+        enum Kind: Equatable {
+            case habit(recordIDs: [UUID], removed: [RemovedLog])
+            case task(id: String, previous: TaskState?)
+            case laundry(previous: LaundryState)
+        }
+        struct RemovedLog: Equatable { var habitID: String; var amount: Double; var createdAt: Date }
+        let id = UUID()
+        var message: String
+        var kind: Kind
+    }
+
+    init(container: ModelContainer, now: @escaping () -> Date = { .now }, isLive: Bool = true) {
+        self.context = ModelContext(container)
+        self.now = now
+        self.isLive = isLive
+        loadRecords()
+    }
+
+    /// Call once the Health, knee and journal closures are wired: creates today's snapshot and plan.
+    func start() {
+        started = true
+        ensureSnapshots()
+        recalculate()
+    }
+
+    // MARK: Basics
+
+    var today: DayKey { DayKey(now(), calendar: London.calendar) }
+    var timeline: Timeline { Timeline(challengeStart: state.challengeStart) }
+    var mode: TransformationMode { timeline.mode(on: today) }
+    var phase: TransformationPhase { timeline.phase(on: today) }
+    var part: DayPart { DayPart.current(at: now()) }
+
+    func schedule(for day: DayKey) -> DaySchedule {
+        ScheduleRules.schedule(on: day, commitments: state.commitments, override: state.overrides[day.description],
+                               officeWeekdays: state.officeWeekdays)
+    }
+
+    var todaySchedule: DaySchedule { schedule(for: today) }
+
+    // MARK: Loading and saving
+
+    private func loadRecords() {
+        let records = (try? context.fetch(FetchDescriptor<LifeStateRecord>())) ?? []
+        stateRecord = records.first { $0.key == "main" }
+        if let data = stateRecord?.data, let decoded = try? JSONDecoder().decode(LifeState.self, from: data) {
+            state = decoded
+        }
+        let cutoff = Timeline.prepStart.plus(-7).description
+        logs = (try? context.fetch(FetchDescriptor<HabitLogRecord>(predicate: #Predicate { $0.day >= cutoff }))) ?? []
+        let snaps = (try? context.fetch(FetchDescriptor<DaySnapshotRecord>())) ?? []
+        snapshots = Dictionary(snaps.map { ($0.day, $0) }, uniquingKeysWith: { first, _ in first })
+        habitCache = [:]
+        refreshPhotos()
+    }
+
+    /// Called when the app comes to the front, so a new day gets its plan and late Health data is reflected.
+    func refresh() {
+        guard started else { return start() }
+        ensureSnapshots()
+        recalculate()
+    }
+
+    private func saveState() {
+        guard let data = try? JSONEncoder().encode(state) else { return }
+        if let stateRecord {
+            stateRecord.data = data
+            stateRecord.updatedAt = now()
+        } else {
+            let record = LifeStateRecord(data: data, updatedAt: now())
+            context.insert(record)
+            stateRecord = record
+        }
+        try? context.save()
+    }
+
+    func refreshPhotos() {
+        guard isLive else { return }
+        photoDays = Set(ProgressPhotoStore.all().map { String($0.lastPathComponent.prefix(10)) })
+    }
+
+    // MARK: Snapshots (the day's targets, fixed when the day begins)
+
+    /// Creates snapshots for any days since the last one, so days the app wasn't opened are still recorded.
+    private func ensureSnapshots() {
+        let today = self.today
+        let lastKnown = snapshots.keys.compactMap(DayKey.init(string:)).filter { $0 <= today }.max()
+        let start = max(lastKnown.map { $0.plus(1) } ?? today, today.plus(-30))
+        for day in start.through(today) where snapshots[day.description] == nil {
+            createSnapshot(for: day)
+        }
+        if snapshots[today.description]?.plan == nil { storePlan(freshPlan(for: today), for: today) }
+        try? context.save()
+    }
+
+    private func createSnapshot(for day: DayKey) {
+        let schedule = schedule(for: day)
+        let level = level(for: day)
+        let habits = HabitCatalogue.occurrences(on: day, schedule: schedule, level: level, timeline: timeline,
+                                                settings: state.habitSettings)
+        let record = DaySnapshotRecord(day: day, levelIndex: level.index, dayType: schedule.type,
+                                       habits: (try? JSONEncoder().encode(habits)) ?? Data(), createdAt: now())
+        context.insert(record)
+        snapshots[day.description] = record
+    }
+
+    /// The movement level for a day: the calendar's level, held back when last week wasn't consistent or the IT band isn't settled.
+    private func level(for day: DayKey) -> ActivityLevel {
+        let calendar = timeline.calendarLevel(on: day)
+        // The challenge and maintenance rules apply as written; a health interruption is recorded separately.
+        if calendar.index >= 6 { return calendar }
+        let previous = snapshots[day.plus(-1).description]?.levelIndex
+        let lastWeek = (1...7).compactMap { offset -> Double? in
+            let past = day.plus(-offset)
+            guard snapshots[past.description] != nil else { return nil }
+            let rings = Scoring.rings(habits(on: past), progress(on: past))
+            let values = [rings[.move], rings[.train]].compactMap { $0 }
+            return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+        }
+        let completion = lastWeek.count >= 4 ? lastWeek.reduce(0, +) / Double(lastWeek.count) : nil
+        let decision = ReadinessGate.decide(calendarIndex: calendar.index, previousIndex: previous, lastWeekCompletion: completion,
+                                            knee: kneeStatus(), paused: state.progressionPaused)
+        return timeline.levels.first { $0.index == decision.index } ?? calendar
+    }
+
+    /// Why today's level is lower than the calendar's, if it is.
+    var levelHoldReason: String? {
+        let calendar = timeline.calendarLevel(on: today)
+        guard let used = snapshots[today.description]?.levelIndex, used < calendar.index else { return nil }
+        if state.progressionPaused { return "Progression is paused. Staying at this level." }
+        if kneeStatus() != .settled { return "Your IT band isn't settled, so the targets stay where they are." }
+        return "Last week wasn't consistent enough to step up yet. Same targets for now."
+    }
+
+    var todayLevel: ActivityLevel {
+        let index = snapshots[today.description]?.levelIndex
+        return timeline.levels.first { $0.index == index } ?? timeline.calendarLevel(on: today)
+    }
+
+    func habits(on day: DayKey) -> [HabitOccurrence] {
+        if let cached = habitCache[day.description] { return cached }
+        guard let data = snapshots[day.description]?.habits,
+              let habits = try? JSONDecoder().decode([HabitOccurrence].self, from: data) else {
+            return HabitCatalogue.occurrences(on: day, schedule: schedule(for: day), level: timeline.calendarLevel(on: day),
+                                              timeline: timeline, settings: state.habitSettings)
+        }
+        habitCache[day.description] = habits
+        return habits
+    }
+
+    var todayHabits: [HabitOccurrence] { habits(on: today) }
+
+    // MARK: Progress
+
+    func progress(on day: DayKey) -> [String: HabitProgress] {
+        let key = day.description
+        var sums: [String: Double] = [:]
+        for log in logs where log.day == key { sums[log.habitID, default: 0] += log.amount }
+        let metrics = healthMetrics(day)
+        var result: [String: HabitProgress] = [:]
+        for (id, value) in sums { result[id] = HabitProgress(value: value) }
+        // Health and anything typed in are never added together: the larger one counts.
+        let manualSteps = sums["steps"] ?? 0
+        result["steps"] = HabitProgress(value: max(Double(metrics?.steps ?? 0), manualSteps), hasData: metrics != nil || manualSteps > 0)
+        let manualMinutes = sums["exercise"] ?? 0
+        result["exercise"] = HabitProgress(value: max(Double(metrics?.exerciseSeconds ?? 0) / 60, manualMinutes),
+                                           hasData: metrics != nil || manualMinutes > 0)
+        if photoDays.contains(key) { result["photo"] = HabitProgress(value: max(1, sums["photo"] ?? 0)) }
+        if journaled(day) { result["journal"] = HabitProgress(value: max(1, sums["journal"] ?? 0)) }
+        return result
+    }
+
+    var todayProgress: [String: HabitProgress] { progress(on: today) }
+
+    func manualAmount(_ habitID: String, on day: DayKey) -> Double {
+        logs.filter { $0.habitID == habitID && $0.day == day.description }.reduce(0) { $0 + $1.amount }
+    }
+
+    var rings: [Ring: Double] { Scoring.rings(todayHabits, todayProgress) }
+    var points: Scoring.Points { Scoring.points(todayHabits, todayProgress) }
+    var completion: Double { Scoring.completion(todayHabits, todayProgress) }
+
+    func points(on day: DayKey) -> Scoring.Points { Scoring.points(habits(on: day), progress(on: day)) }
+
+    /// Points for each day of the week containing `day`, Monday first, up to today.
+    func weekPoints(containing day: DayKey) -> [(day: DayKey, points: Double)] {
+        let start = day.weekStart
+        return (0..<7).map { start.plus($0) }.filter { $0 <= today && snapshots[$0.description] != nil }
+            .map { ($0, points(on: $0).total) }
+    }
+
+    var weekTotal: Int { Int(weekPoints(containing: today).reduce(0) { $0 + $1.points }.rounded(.down)) }
+    var lastWeekTotal: Int? {
+        let days = weekPoints(containing: today.weekStart.plus(-1))
+        return days.isEmpty ? nil : Int(days.reduce(0) { $0 + $1.points }.rounded(.down))
+    }
+
+    /// Weekly totals, most recent first.
+    var weeklyHistory: [(week: DayKey, total: Int, days: Int)] {
+        let days = snapshots.keys.compactMap(DayKey.init(string:)).filter { $0 <= today }
+        let weeks = Set(days.map(\.weekStart)).sorted(by: >)
+        return weeks.map { week in
+            let list = weekPoints(containing: week)
+            return (week, Int(list.reduce(0) { $0 + $1.points }.rounded(.down)), list.count)
+        }
+    }
+
+    var bestWeek: Int? { weeklyHistory.filter { $0.days == 7 }.map(\.total).max() }
+
+    // MARK: Habit actions (one tap, undoable, idempotent)
+
+    func isDone(_ habit: HabitOccurrence) -> Bool { Scoring.isDone(habit, todayProgress[habit.id]) }
+
+    /// Ticks a habit, or unticks it if it's already done. Tapping twice never double-counts.
+    func toggle(_ habit: HabitOccurrence, source: String = "app") {
+        let day = today
+        let existing = logs.filter { $0.habitID == habit.id && $0.day == day.description }
+        if isDone(habit) && !existing.isEmpty {
+            let removed = existing.map { LastAction.RemovedLog(habitID: $0.habitID, amount: $0.amount, createdAt: $0.createdAt) }
+            for record in existing { context.delete(record) }
+            logs.removeAll { record in existing.contains { $0 === record } }
+            lastAction = LastAction(message: "\(habit.title) unticked", kind: .habit(recordIDs: [], removed: removed))
+        } else {
+            let amount = max(0, habit.target - (todayProgress[habit.id]?.value ?? 0))
+            guard amount > 0 else { return }
+            let record = HabitLogRecord(habitID: habit.id, day: day, amount: habit.kind == .check || habit.kind == .photo ? 1 : amount,
+                                        createdAt: now(), source: source)
+            context.insert(record)
+            logs.append(record)
+            lastAction = LastAction(message: "\(habit.title) done", kind: .habit(recordIDs: [record.id], removed: []))
+        }
+        habitsChanged()
+    }
+
+    /// Adds an amount (water, pages, minutes). Going over the target is recorded but earns nothing extra.
+    func add(_ amount: Double, to habit: HabitOccurrence, source: String = "app") {
+        guard amount > 0 else { return }
+        let record = HabitLogRecord(habitID: habit.id, day: today, amount: amount, createdAt: now(), source: source)
+        context.insert(record)
+        logs.append(record)
+        let unit = habit.unit == "ml" ? "ml" : habit.unit
+        lastAction = LastAction(message: "+\(Int(amount)) \(unit) \(habit.title.lowercased())", kind: .habit(recordIDs: [record.id], removed: []))
+        habitsChanged()
+    }
+
+    func undo() {
+        guard let action = lastAction else { return }
+        lastAction = nil
+        switch action.kind {
+        case .habit(let ids, let removed):
+            for record in logs where ids.contains(record.id) { context.delete(record) }
+            logs.removeAll { ids.contains($0.id) }
+            for item in removed {
+                let record = HabitLogRecord(habitID: item.habitID, day: today, amount: item.amount, createdAt: item.createdAt)
+                context.insert(record)
+                logs.append(record)
+            }
+            habitsChanged()
+        case .task(let id, let previous):
+            state.tasks[id] = previous
+            projectsChanged()
+        case .laundry(let previous):
+            state.laundry = previous
+            projectsChanged()
+        }
+    }
+
+    func clearUndo() { lastAction = nil }
+
+    /// Called after a progress photo is saved.
+    func photoTaken() {
+        refreshPhotos()
+        habitsChanged()
+    }
+
+    private func habitsChanged() {
+        try? context.save()
+        publishWidget()
+    }
+
+    // MARK: The day's plan
+
+    private func input(mandatoryOnTrack: Bool? = nil) -> LifePlanner.Input {
+        LifePlanner.Input(states: state.tasks, laundry: state.laundry, schedule: { [state] day in
+            ScheduleRules.schedule(on: day, commitments: state.commitments, override: state.overrides[day.description],
+                                   officeWeekdays: state.officeWeekdays)
+        }, mandatoryOnTrack: mandatoryOnTrack ?? self.mandatoryOnTrack)
+    }
+
+    /// True when every mandatory project is on track or done (the only time stretch work appears).
+    var mandatoryOnTrack: Bool {
+        forecasts.filter { ProjectCatalogue.project($0.project).mandatory }
+            .allSatisfy { $0.status == .onTrack || $0.status == .done || $0.status == .waiting }
+    }
+
+    private func freshPlan(for day: DayKey) -> DayPlan {
+        LifePlanner.plan(for: schedule(for: day), input: input())
+    }
+
+    private func storePlan(_ plan: DayPlan, for day: DayKey) {
+        guard let record = snapshots[day.description] else { return }
+        record.plan = try? JSONEncoder().encode(plan)
+    }
+
+    var todayPlan: DayPlan {
+        if let data = snapshots[today.description]?.plan, let plan = try? JSONDecoder().decode(DayPlan.self, from: data) { return plan }
+        return freshPlan(for: today)
+    }
+
+    func plannedTasks() -> [(item: PlannedItem, task: ProjectTask)] {
+        todayPlan.items.compactMap { item in ProjectCatalogue.task(item.taskID).map { (item, $0) } }
+    }
+
+    var nextUp: LifePlanner.NextUp {
+        LifePlanner.nextUp(part: part, habits: todayHabits, progress: todayProgress, plan: todayPlan, states: state.tasks)
+    }
+
+    private func recalculate() {
+        forecasts = LifePlanner.forecasts(today: today, input: input(mandatoryOnTrack: false))
+        publishWidget()
+    }
+
+    private func projectsChanged() {
+        saveState()
+        let replanned = LifePlanner.replan(todayPlan, schedule: todaySchedule, input: input())
+        storePlan(replanned, for: today)
+        try? context.save()
+        recalculate()
+    }
+
+    // MARK: Task actions
+
+    func taskState(_ id: String) -> TaskState { state.tasks[id] ?? TaskState() }
+
+    private func updateTask(_ id: String, message: String, _ change: (inout TaskState) -> Void) {
+        let previous = state.tasks[id]
+        var st = previous ?? TaskState()
+        change(&st)
+        state.tasks[id] = st
+        lastAction = LastAction(message: message, kind: .task(id: id, previous: previous))
+        projectsChanged()
+    }
+
+    func complete(_ task: ProjectTask) {
+        updateTask(task.id, message: "\(task.title): done") {
+            $0.status = .done
+            $0.completedOn = today
+            $0.hoursDone = task.hours
+            $0.deferredTo = nil
+            if LifePlanner.isDelegated(task, $0) { $0.stage = max($0.stage, .completed) }
+        }
+    }
+
+    /// Records a session on a big job without finishing it.
+    func workedOn(_ task: ProjectTask, hours: Double) {
+        updateTask(task.id, message: "\(task.title): \(PlanFormat.hours(hours)) logged") {
+            $0.hoursDone = min(task.hours, $0.hoursDone + hours)
+            if $0.hoursDone >= task.hours { $0.status = .done; $0.completedOn = today }
+        }
+    }
+
+    func postpone(_ task: ProjectTask, to day: DayKey) {
+        updateTask(task.id, message: "\(task.title) moved to \(day.shortTitle)") {
+            $0.deferredTo = day
+            $0.deferrals += 1
+        }
+    }
+
+    /// Keeps it on today's list, at the end.
+    func laterToday(_ task: ProjectTask) {
+        var plan = todayPlan
+        guard let index = plan.items.firstIndex(where: { $0.taskID == task.id }) else { return }
+        let item = plan.items.remove(at: index)
+        plan.items.append(item)
+        storePlan(plan, for: today)
+        try? context.save()
+    }
+
+    func block(_ task: ProjectTask, reason: String) {
+        updateTask(task.id, message: "\(task.title) marked blocked") {
+            $0.status = .blocked
+            $0.blockedReason = reason.isEmpty ? nil : reason
+        }
+    }
+
+    func reopen(_ task: ProjectTask) {
+        updateTask(task.id, message: "\(task.title) reopened") {
+            $0.status = .todo
+            $0.blockedReason = nil
+            $0.completedOn = nil
+            if $0.hoursDone >= task.hours { $0.hoursDone = 0 }
+        }
+    }
+
+    func skip(_ task: ProjectTask) {
+        guard !ProjectCatalogue.project(task.project).mandatory else { return }
+        updateTask(task.id, message: "\(task.title) skipped") { $0.status = .skipped }
+    }
+
+    func setDelegated(_ task: ProjectTask, _ delegated: Bool) {
+        updateTask(task.id, message: delegated ? "\(task.title): getting help" : "\(task.title): doing it yourself") {
+            $0.delegated = delegated
+        }
+    }
+
+    func setStage(_ task: ProjectTask, _ stage: ContractorStage) {
+        updateTask(task.id, message: "\(task.title): \(stage.title.lowercased())") {
+            $0.stage = stage
+            if stage >= .completed && $0.status != .done { $0.status = .done; $0.completedOn = today }
+        }
+    }
+
+    func setExpected(_ task: ProjectTask, _ day: DayKey?) {
+        updateTask(task.id, message: day.map { "\(task.title): expected \($0.shortTitle)" } ?? "\(task.title): date cleared") {
+            $0.expectedOn = day
+        }
+    }
+
+    func setNote(_ task: ProjectTask, _ note: String) {
+        var st = taskState(task.id)
+        st.note = note.isEmpty ? nil : note
+        state.tasks[task.id] = st
+        saveState()
+    }
+
+    // MARK: Laundry
+
+    func advanceLaundry() {
+        let previous = state.laundry
+        state.laundry.advance(on: today)
+        let message = state.laundry.loadsDone > previous.loadsDone
+            ? "Load \(state.laundry.loadsDone) put away" : "Laundry: \((state.laundry.stage ?? .wash).title.lowercased())"
+        lastAction = LastAction(message: message, kind: .laundry(previous: previous))
+        projectsChanged()
+    }
+
+    // MARK: Schedule
+
+    func override(for day: DayKey) -> DayOverride { state.overrides[day.description] ?? DayOverride() }
+
+    func setDayType(_ type: DayType?, on day: DayKey) {
+        var override = override(for: day)
+        override.type = type
+        state.overrides[day.description] = override
+        scheduleChanged(day)
+    }
+
+    func setDry(_ dry: Bool, on day: DayKey) {
+        var override = override(for: day)
+        override.dry = dry
+        state.overrides[day.description] = override
+        scheduleChanged(day)
+    }
+
+    func setBeckyFree(_ free: Bool, on day: DayKey) {
+        var override = override(for: day)
+        override.beckyFree = free
+        state.overrides[day.description] = override
+        scheduleChanged(day)
+    }
+
+    func setOfficeWeekdays(_ days: Set<Int>) {
+        state.officeWeekdays = days
+        scheduleChanged(today)
+    }
+
+    func addCommitment(_ commitment: FixedCommitment) {
+        state.commitments.append(commitment)
+        scheduleChanged(commitment.day)
+    }
+
+    func removeCommitment(_ commitment: FixedCommitment) {
+        state.commitments.removeAll { $0.id == commitment.id }
+        scheduleChanged(commitment.day)
+    }
+
+    private func scheduleChanged(_ day: DayKey) {
+        // Today's habits follow its new type (recovery, away…); past days keep their snapshot.
+        if day == today, let record = snapshots[today.description] {
+            let habits = HabitCatalogue.occurrences(on: today, schedule: todaySchedule, level: todayLevel, timeline: timeline,
+                                                    settings: state.habitSettings)
+            record.habits = (try? JSONEncoder().encode(habits)) ?? record.habits
+            habitCache[today.description] = nil
+            record.dayType = todaySchedule.type.rawValue
+        }
+        projectsChanged()
+    }
+
+    // MARK: Settings
+
+    func setWaterTargets(prep: Int, challenge: Int) {
+        state.habitSettings.prepWaterMl = prep
+        state.habitSettings.challengeWaterMl = challenge
+        refreshTodayHabits()
+    }
+
+    func setWaterSuspended(_ suspended: Bool) {
+        state.habitSettings.waterSuspended = suspended
+        refreshTodayHabits()
+    }
+
+    func setProgressionPaused(_ paused: Bool) {
+        state.progressionPaused = paused
+        saveState()
+    }
+
+    func setChallengeStart(_ day: DayKey) {
+        state.challengeStart = day
+        refreshTodayHabits()
+    }
+
+    /// Settings changes apply from today; earlier days keep the targets they had.
+    private func refreshTodayHabits() {
+        saveState()
+        scheduleChanged(today)
+    }
+
+    // MARK: Widget
+
+    private func publishWidget() {
+        guard isLive else { return }
+        let habits = todayHabits
+        let progress = todayProgress
+        let rings = Scoring.rings(habits, progress)
+        let remaining = Scoring.remainingEssentials(habits, progress)
+        let snapshot = LifeWidgetSnapshot(
+            day: today.description, phase: mode == .execute ? "75 Hard" : phase.title, countdown: timeline.countdown(on: today),
+            move: rings[.move] ?? 0, train: rings[.train] ?? 0, habits: rings[.habits] ?? 0,
+            points: Scoring.points(habits, progress).rounded, weekPoints: weekTotal,
+            completion: Scoring.completion(habits, progress), nextUp: nextUpTitle,
+            remaining: remaining.prefix(4).map(\.title), remainingCount: remaining.count, updatedAt: now())
+        LifeWidgetSnapshot.save(snapshot)
+        WidgetCenter.shared.reloadTimelines(ofKind: LifeWidgetSnapshot.kind)
+    }
+
+    var nextUpTitle: String {
+        switch nextUp {
+        case .habit(let id): todayHabits.first { $0.id == id }?.title ?? "Today's habits"
+        case .task(let id): ProjectCatalogue.task(id)?.title ?? "Today's task"
+        case .laundry: "Laundry: \(state.laundry.nextAction.lowercased())"
+        case .allDone: "Everything planned is done"
+        }
+    }
+
+    // MARK: Life Reset summary
+
+    var overallCompletion: Double { LifePlanner.overallCompletion(states: state.tasks, laundry: state.laundry) }
+
+    func forecast(_ project: ProjectID) -> ProjectForecast? { forecasts.first { $0.project == project } }
+
+    func tasks(in project: ProjectID) -> [ProjectTask] {
+        ProjectCatalogue.tasks.filter { $0.project == project }.sorted { $0.order < $1.order }
+    }
+
+    /// The next thing you can do on a project, if any.
+    func nextTask(in project: ProjectID) -> ProjectTask? {
+        let schedule = DaySchedule(day: today, type: .annualLeave, commitments: [], projectHours: 8, taskLimit: 9, dry: true, beckyFree: true)
+        return tasks(in: project).first {
+            LifePlanner.eligibility($0, on: schedule, state.tasks, mandatoryOnTrack: true) == .eligible
+        }
+    }
+
+    var isLifeResetComplete: Bool {
+        forecasts.filter { ProjectCatalogue.project($0.project).mandatory }.allSatisfy { $0.status == .done }
+    }
+}
+
+enum PlanFormat {
+    static func hours(_ hours: Double) -> String {
+        if hours < 1 { return "\(Int((hours * 60).rounded())) min" }
+        let rounded = (hours * 2).rounded() / 2
+        return rounded == rounded.rounded() ? "\(Int(rounded)) h" : String(format: "%.1f h", rounded)
+    }
+}

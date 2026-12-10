@@ -66,7 +66,7 @@ enum DayType: String, Codable, Sendable, CaseIterable, Identifiable {
 }
 
 /// A fixed commitment, entered by hand (there's no calendar integration).
-struct Commitment: Codable, Hashable, Sendable, Identifiable {
+struct FixedCommitment: Codable, Hashable, Sendable, Identifiable {
     enum Kind: String, Codable, Sendable, CaseIterable {
         case football, becky, social, work, travel, other
 
@@ -108,7 +108,7 @@ struct DayOverride: Codable, Hashable, Sendable {
 struct DaySchedule: Hashable, Sendable {
     var day: DayKey
     var type: DayType
-    var commitments: [Commitment]
+    var commitments: [FixedCommitment]
     var projectHours: Double
     var taskLimit: Int
     var dry: Bool
@@ -126,7 +126,7 @@ enum ScheduleRules {
         return officeWeekdays.contains(day.weekday) ? .office : .workFromHome
     }
 
-    static func schedule(on day: DayKey, commitments: [Commitment], override: DayOverride?,
+    static func schedule(on day: DayKey, commitments: [FixedCommitment], override: DayOverride?,
                          officeWeekdays: Set<Int>) -> DaySchedule {
         let type = override?.type ?? baseType(on: day, officeWeekdays: officeWeekdays)
         let todays = commitments.filter { $0.day == day }.sorted { ($0.minute ?? 0) < ($1.minute ?? 0) }
@@ -141,9 +141,9 @@ enum ScheduleRules {
     }
 
     /// Rob's commitments from the plan. Editable in Life → Schedule.
-    static let seeded: [Commitment] = {
-        func c(_ id: String, _ y: Int, _ m: Int, _ d: Int, _ minute: Int?, _ title: String, _ kind: Commitment.Kind, _ hours: Double) -> Commitment {
-            Commitment(id: id, day: London.day(y, m, d), minute: minute, title: title, kind: kind, hours: hours)
+    static let seeded: [FixedCommitment] = {
+        func c(_ id: String, _ y: Int, _ m: Int, _ d: Int, _ minute: Int?, _ title: String, _ kind: FixedCommitment.Kind, _ hours: Double) -> FixedCommitment {
+            FixedCommitment(id: id, day: London.day(y, m, d), minute: minute, title: title, kind: kind, hours: hours)
         }
         return [
             c("2026-12-12-rovers", 2026, 12, 12, 15 * 60, "Blackburn Rovers", .football, 1.5),
