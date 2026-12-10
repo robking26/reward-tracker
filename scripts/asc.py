@@ -39,6 +39,16 @@ def token():
 
 
 def call(method, path, body=None, query=None):
+    """Retries Apple's occasional server errors (5xx) a few times before giving up."""
+    for attempt in range(4):
+        status, result = _call(method, path, body, query)
+        if status < 500:
+            return status, result
+        time.sleep(5 * (attempt + 1))
+    return status, result
+
+
+def _call(method, path, body=None, query=None):
     url = API + path + ("?" + urllib.parse.urlencode(query) if query else "")
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method,
