@@ -64,6 +64,21 @@ struct LifeState: Codable, Hashable, Sendable {
     var habitSettings = HabitCatalogue.Settings()
     var challengeStart: DayKey = Timeline.defaultChallengeStart
     var progressionPaused = false
+
+    init() {}
+
+    /// Missing keys fall back to defaults, so a newer app version never loses what's saved.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tasks = try c.decodeIfPresent([String: TaskState].self, forKey: .tasks) ?? [:]
+        laundry = try c.decodeIfPresent(LaundryState.self, forKey: .laundry) ?? LaundryState()
+        overrides = try c.decodeIfPresent([String: DayOverride].self, forKey: .overrides) ?? [:]
+        officeWeekdays = try c.decodeIfPresent(Set<Int>.self, forKey: .officeWeekdays) ?? []
+        commitments = try c.decodeIfPresent([FixedCommitment].self, forKey: .commitments) ?? ScheduleRules.seeded
+        habitSettings = try c.decodeIfPresent(HabitCatalogue.Settings.self, forKey: .habitSettings) ?? .init()
+        challengeStart = try c.decodeIfPresent(DayKey.self, forKey: .challengeStart) ?? Timeline.defaultChallengeStart
+        progressionPaused = try c.decodeIfPresent(Bool.self, forKey: .progressionPaused) ?? false
+    }
 }
 
 /// The Life store lives in the App Group container so the widget reads and writes the same records.

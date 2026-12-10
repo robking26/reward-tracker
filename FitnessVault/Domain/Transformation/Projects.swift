@@ -108,6 +108,35 @@ struct TaskState: Codable, Hashable, Sendable {
     var expectedOn: DayKey?
     var note: String?
 
+    init(status: Status = .todo, completedOn: DayKey? = nil, hoursDone: Double = 0, deferredTo: DayKey? = nil, deferrals: Int = 0,
+         blockedReason: String? = nil, delegated: Bool? = nil, stage: ContractorStage = .notStarted, expectedOn: DayKey? = nil,
+         note: String? = nil) {
+        self.status = status
+        self.completedOn = completedOn
+        self.hoursDone = hoursDone
+        self.deferredTo = deferredTo
+        self.deferrals = deferrals
+        self.blockedReason = blockedReason
+        self.delegated = delegated
+        self.stage = stage
+        self.expectedOn = expectedOn
+        self.note = note
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = try c.decodeIfPresent(Status.self, forKey: .status) ?? .todo
+        completedOn = try c.decodeIfPresent(DayKey.self, forKey: .completedOn)
+        hoursDone = try c.decodeIfPresent(Double.self, forKey: .hoursDone) ?? 0
+        deferredTo = try c.decodeIfPresent(DayKey.self, forKey: .deferredTo)
+        deferrals = try c.decodeIfPresent(Int.self, forKey: .deferrals) ?? 0
+        blockedReason = try c.decodeIfPresent(String.self, forKey: .blockedReason)
+        delegated = try c.decodeIfPresent(Bool.self, forKey: .delegated)
+        stage = try c.decodeIfPresent(ContractorStage.self, forKey: .stage) ?? .notStarted
+        expectedOn = try c.decodeIfPresent(DayKey.self, forKey: .expectedOn)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+    }
+
     var isClosed: Bool { status == .done || status == .skipped }
 }
 

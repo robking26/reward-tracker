@@ -492,17 +492,18 @@ struct ScheduleView: View {
     @State private var editing: DayKey?
     @State private var adding = false
 
-    private let weekdays = [(2, "Mon"), (3, "Tue"), (4, "Wed"), (5, "Thu"), (6, "Fri")]
+    private let weekdays: [(number: Int, name: String)] = [(2, "Mon"), (3, "Tue"), (4, "Wed"), (5, "Thu"), (6, "Fri")]
 
     var body: some View {
         List {
             Section {
                 HStack {
-                    ForEach(weekdays, id: \.0) { day in
-                        let on = life.state.officeWeekdays.contains(day.0)
-                        Button(day.1) {
+                    ForEach(weekdays.indices, id: \.self) { index in
+                        let day = weekdays[index]
+                        let on = life.state.officeWeekdays.contains(day.number)
+                        Button(day.name) {
                             var days = life.state.officeWeekdays
-                            if on { days.remove(day.0) } else { days.insert(day.0) }
+                            if on { days.remove(day.number) } else { days.insert(day.number) }
                             life.setOfficeWeekdays(days)
                         }
                         .buttonStyle(.bordered)

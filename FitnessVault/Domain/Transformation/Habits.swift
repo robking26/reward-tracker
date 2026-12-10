@@ -113,6 +113,15 @@ enum HabitCatalogue {
         var challengeWaterMl = 4_000
         /// Set when water is paused on medical advice. Shown as suspended, never as failed.
         var waterSuspended = false
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            prepWaterMl = try c.decodeIfPresent(Int.self, forKey: .prepWaterMl) ?? 2_500
+            challengeWaterMl = try c.decodeIfPresent(Int.self, forKey: .challengeWaterMl) ?? 4_000
+            waterSuspended = try c.decodeIfPresent(Bool.self, forKey: .waterSuspended) ?? false
+        }
     }
 
     static func occurrences(on day: DayKey, schedule: DaySchedule, level: ActivityLevel, timeline: Timeline,

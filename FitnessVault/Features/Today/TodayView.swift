@@ -634,10 +634,12 @@ private struct TodayTasksSection: View {
                 }
             }
             .padding(.bottom, Spacing.xs)
-            let planned = life.plannedTasks()
-            ForEach(planned, id: \.item.taskID) { entry in
-                TaskRow(task: entry.task, item: entry.item, openTask: $openTask)
-                RowDivider()
+            let items = life.todayPlan.items
+            ForEach(items) { item in
+                if let task = ProjectCatalogue.task(item.taskID) {
+                    TaskRow(task: task, item: item, openTask: $openTask)
+                    RowDivider()
+                }
             }
             if life.todayPlan.laundry {
                 LaundryRow()

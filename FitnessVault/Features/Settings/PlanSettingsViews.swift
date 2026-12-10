@@ -75,7 +75,8 @@ struct DatePreviewView: View {
             Section("Shortcuts") {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
-                        ForEach(presets, id: \.0) { preset in
+                        ForEach(presets.indices, id: \.self) { index in
+                            let preset = presets[index]
                             Button(preset.0) { date = preset.1.date(atMinute: 10 * 60, calendar: London.calendar) }
                                 .buttonStyle(.bordered)
                         }
