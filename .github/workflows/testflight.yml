@@ -32,7 +32,6 @@ jobs:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-      TEAM_ID: P9VHAY42J5
       # Build numbers must always go up: run 12, first attempt, is build 121; a re-run of it is 122.
       BUILD_NUMBER: ${{ github.run_number }}${{ github.run_attempt }}
     steps:
@@ -67,6 +66,28 @@ jobs:
           chmod 600 "$KEY_PATH"
           grep -q "BEGIN PRIVATE KEY" "$KEY_PATH" || { echo "::error::ASC_KEY_P8 isn't a valid .p8 key"; exit 1; }
           echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Install the API helper
+        if: steps.keys.outputs.ready == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet "pyjwt[crypto]==2.9.0"
+
+      # Registers the app IDs and finds the team they belong to, so nothing about the team is hard-coded.
+      - name: Register the app IDs
+        id: ids
+        if: steps.keys.outputs.ready == 'true'
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" scripts/asc.py register-ids
+
+      - name: Choose the team
+        if: steps.keys.outputs.ready == 'true'
+        run: |
+          TEAM_ID="${{ vars.TEAM_ID }}"
+          [ -z "$TEAM_ID" ] && TEAM_ID="${{ steps.ids.outputs.team }}"
+          [ -z "$TEAM_ID" ] && TEAM_ID="P9VHAY42J5"
+          echo "TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          echo "Signing with team $TEAM_ID"
 
       # Automatic signing: Xcode registers the app IDs, capabilities and profiles it needs with the API key.
       - name: Archive
@@ -116,6 +137,13 @@ jobs:
             2>&1 | tee export.log | grep -E "error|Upload|EXPORT|uploaded" || true
           grep -q "EXPORT SUCCEEDED\|Uploaded" export.log || { tail -80 export.log; exit 1; }
           echo "::notice::Build $BUILD_NUMBER uploaded. It appears in TestFlight after Apple finishes processing (usually 5–15 minutes)."
+
+      # An internal TestFlight group that gets every build, with you in it. Safe to run every time.
+      - name: Set up TestFlight testers
+        if: steps.keys.outputs.ready == 'true'
+        continue-on-error: true
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" scripts/asc.py setup-testers
 
       - name: Remove the API key
         if: always()

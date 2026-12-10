@@ -13,7 +13,7 @@ About 25–40 minutes from merge to your phone: roughly 20 to build and upload, 
 ## What you need
 
 - **A paid Apple Developer Program membership** (£79/year). TestFlight doesn't work with a free account.
-  The project uses team `P9VHAY42J5`; it must be that team.
+  The deploy works out your team from the API key, so there's nothing to look up.
 - **The TestFlight app** on your iPhone (free, from the App Store), signed in with the same Apple ID.
 
 ## One-time setup, all in Safari on your phone (about 15 minutes)
@@ -58,19 +58,18 @@ Never paste the key into a chat, an issue or a file in the repository.
 1. App Store Connect → **Apps → + → New App**.
 2. Platform **iOS**; Name `75 Hard` (if it's taken, anything, e.g. `75 Hard Rob`; it's never published);
    Language **English (UK)**; Bundle ID **com.robking.FitnessVault**; SKU `fitnessvault`; Full access.
-3. If `com.robking.FitnessVault` isn't in the Bundle ID list, run the deploy once (step 5): it registers the
-   IDs, then fails at the upload. Come back and create the app, then run it again.
+3. If `com.robking.FitnessVault` isn't in the Bundle ID list yet, run the deploy once (step 5): the first thing
+   it does is register the IDs. Then create the app and run it again.
 
 ### 5. Run the first deploy
 
 GitHub → **Actions → Deploy to TestFlight → Run workflow** (or ask Claude to start it). After that it runs
 by itself every time something is merged to `main`.
 
-### 6. Turn on TestFlight for yourself
+### 6. Install from TestFlight
 
-1. App Store Connect → your app → **TestFlight → Internal Testing → +**. Make a group called `Me`,
-   tick **Enable automatic distribution**, and add yourself.
-2. Open the TestFlight app on your iPhone and accept the invite. Install.
+The deploy sets up TestFlight itself: an internal group called `Me` that gets every build, with you in it.
+Open the **TestFlight** app on your iPhone (same Apple ID), accept the invite and tap **Install**.
 
 The TestFlight copy replaces the one installed from Xcode (same app ID and team), so your data normally stays.
 
