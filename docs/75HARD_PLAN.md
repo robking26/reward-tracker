@@ -328,7 +328,7 @@ M1 to M3 are the urgent ones, because the deadline work is happening now.
 
 Unit tests run on CI with an injected clock and a fixed Europe/London calendar.
 
-- **Timeline.** Phase for every date from 10 Dec to 30 Apr; 53 preparation days; days 1, 25, 50 and 75; restart dates; midnight; the clock change on 28 March 2027 (Day 56).
+- **Timeline.** Phase for every date from 11 Dec to 30 Apr; 52 preparation days; days 1, 25, 50 and 75; restart dates; midnight; the clock change on 28 March 2027 (Day 56).
 - **Challenge.** Missed requirement; health interruption; late Health data inside the review window; duplicate workout merge; two separate 45-minute workouts pass; one 90-minute workout fails; overlapping workouts; historical snapshot unchanged after a target edit.
 - **Scoring.** Category caps and the 100 total; fractional points; undo; double tap (idempotent); suspended targets.
 - **Planner and forecast.**
@@ -402,6 +402,7 @@ HealthKit, widgets, notifications and the camera can only be checked on your iPh
 - **D26.** Light and dark mode both supported, following the system by default (Settings › Appearance can fix either). In light mode the accent becomes a deep green and every text colour meets WCAG AA on its background; rings and widgets follow too. Status is never shown by colour alone.
 - **D27.** Big numbers scale with Dynamic Type up to one and a half times so the layout holds. Wall-clock times (reminders, the 10:00 review cut-off) are worked out on the UK clock, so they stay right when the clocks change, and the day's plan restarts at midnight even if the app stays open.
 - **D28.** Today is a to-do list and nothing else: a one-line summary ("Day 3 of 75 · 4 of 13 done"), then what's left in the order you'd do it (morning, daytime, today's tasks, evening), with optional habits and finished items folded away underneath. One tap does the obvious thing: tick it, add a glass of water, take the photo, mark the reading done, open Train for workouts. Touch and hold to enter an exact amount; swipe a task to move it to tomorrow. Rings and points moved to Progress; risks and dry-day prompts to Life.
+- **D29.** The plan starts on Friday 11 December 2026, not the 10th. Before then Today says when it starts and previews the first day's list; nothing is recorded, planned or reminded for the days before, and project forecasts count from the 11th.
 - [x] M5 Progress
 - [x] M6 System
 - [x] M7 Challenge

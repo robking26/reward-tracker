@@ -102,7 +102,7 @@ struct Milestone: Hashable, Sendable, Identifiable {
 
 /// The dates the whole plan is built backwards from. Challenge dates follow the (editable) start date.
 struct Timeline: Hashable, Sendable {
-    static let prepStart = London.day(2026, 12, 10)
+    static let prepStart = London.day(2026, 12, 11)
     static let laundryTarget = London.day(2026, 12, 21)
     static let awayFrom = London.day(2026, 12, 22)
     static let awayThrough = London.day(2027, 1, 3)
@@ -216,6 +216,10 @@ struct Timeline: Hashable, Sendable {
 
     /// What the countdown on Today shows.
     func countdown(on day: DayKey) -> String {
+        if day < Self.prepStart {
+            let days = day.days(to: Self.prepStart)
+            return days == 1 ? "Starts tomorrow" : "Starts in \(days) days"
+        }
         if let number = challengeDayNumber(on: day) { return "Day \(number) of \(Self.challengeLength)" }
         if day <= Self.lifeResetDeadline {
             let days = day.days(to: Self.lifeResetDeadline)

@@ -22,6 +22,9 @@ struct TodayView: View {
         let done = items.filter { $0.isDone(life) }
         NavigationStack {
             List {
+                if !life.hasStarted {
+                    StartsSoonSections()
+                } else {
                 Section {
                     TodaySummary(done: essentials.count - toDo.count, total: essentials.count)
                         .listRowBackground(Color.clear)
@@ -61,6 +64,7 @@ struct TodayView: View {
                             Text("Done (\(done.count))").foregroundStyle(Palette.textSecondary)
                         }
                     }
+                }
                 }
             }
             .listStyle(.insetGrouped)
@@ -144,6 +148,38 @@ enum TodoItem: Identifiable {
         if life.todayPlan.laundry { list.append(.laundry) }
         list += habits.filter { $0.part == .evening }.map(TodoItem.habit)
         return list
+    }
+}
+
+/// The evening before the plan starts: nothing to do yet, and a look at tomorrow's list.
+private struct StartsSoonSections: View {
+    @Environment(LifeModel.self) private var life
+
+    var body: some View {
+        let first = Timeline.prepStart
+        let habits = life.habits(on: first).filter { $0.isCounted && $0.essential }
+        Section {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Text(life.timeline.countdown(on: life.today))
+                    .font(.display(26))
+                    .foregroundStyle(Palette.textPrimary)
+                Text("Nothing to do today. Your list begins on \(first.longTitle). Here's what it will look like.")
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.textSecondary)
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.xxs, bottom: Spacing.xs, trailing: Spacing.xxs))
+        }
+        Section {
+            ForEach(habits) { habit in
+                Label(habit.title, systemImage: habit.symbol)
+                    .foregroundStyle(Palette.textSecondary)
+            }
+        } header: {
+            Text("Tomorrow")
+        } footer: {
+            Text("Plus a Life Reset task or two, planned for the day.")
+        }
     }
 }
 

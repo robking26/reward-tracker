@@ -6,7 +6,7 @@ final class TimelineTests: XCTestCase {
     func d(_ y: Int, _ m: Int, _ day: Int) -> DayKey { London.day(y, m, day) }
 
     func testKeyDates() {
-        XCTAssertEqual(timeline.preparationDays, 53)
+        XCTAssertEqual(timeline.preparationDays, 52)
         XCTAssertEqual(timeline.challengeDay(1), d(2027, 2, 1))
         XCTAssertEqual(timeline.challengeDay(25), d(2027, 2, 25))
         XCTAssertEqual(timeline.challengeDay(50), d(2027, 3, 22))
@@ -24,7 +24,7 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(timeline.mode(on: d(2027, 2, 1)), .execute)
         XCTAssertEqual(timeline.mode(on: d(2027, 4, 16)), .execute)
         XCTAssertEqual(timeline.mode(on: d(2027, 4, 17)), .maintain)
-        for day in d(2026, 12, 10).through(d(2027, 6, 30)) {
+        for day in d(2026, 12, 11).through(d(2027, 6, 30)) {
             XCTAssertEqual(timeline.phases.filter { $0.contains(day) }.count, 1, "\(day) is in exactly one phase")
         }
         XCTAssertEqual(timeline.phase(on: d(2026, 12, 25)).id, "momentum")
@@ -53,7 +53,8 @@ final class TimelineTests: XCTestCase {
     }
 
     func testCountdown() {
-        XCTAssertEqual(timeline.countdown(on: d(2026, 12, 10)), "45 days to the Life Reset deadline")
+        XCTAssertEqual(timeline.countdown(on: d(2026, 12, 10)), "Starts tomorrow")
+        XCTAssertEqual(timeline.countdown(on: d(2026, 12, 11)), "44 days to the Life Reset deadline")
         XCTAssertEqual(timeline.countdown(on: d(2027, 1, 24)), "Life Reset deadline today")
         XCTAssertEqual(timeline.countdown(on: d(2027, 1, 25)), "7 days to 75 Hard")
         XCTAssertEqual(timeline.countdown(on: d(2027, 2, 23)), "Day 23 of 75")

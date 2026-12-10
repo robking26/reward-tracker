@@ -137,7 +137,8 @@ final class LifeModel {
     private func ensureSnapshots() {
         let today = self.today
         let lastKnown = snapshots.keys.compactMap(DayKey.init(string:)).filter { $0 <= today }.max()
-        let start = max(lastKnown.map { $0.plus(1) } ?? today, today.plus(-30))
+        // Nothing is recorded before the plan starts.
+        let start = max(lastKnown.map { $0.plus(1) } ?? today, today.plus(-30), Timeline.prepStart)
         for day in start.through(today) where snapshots[day.description] == nil {
             createSnapshot(for: day)
         }
@@ -201,7 +202,10 @@ final class LifeModel {
         return habits
     }
 
-    var todayHabits: [HabitOccurrence] { habits(on: today) }
+    /// False until the plan's first day (Friday 11 December): Today shows tomorrow's list as a preview.
+    var hasStarted: Bool { today >= Timeline.prepStart }
+
+    var todayHabits: [HabitOccurrence] { hasStarted ? habits(on: today) : [] }
 
     // MARK: Progress
 
@@ -368,6 +372,7 @@ final class LifeModel {
     }
 
     var todayPlan: DayPlan {
+        guard hasStarted else { return DayPlan(day: today, items: [], laundry: false, dryOptions: []) }
         if let data = snapshots[today.description]?.plan, let plan = try? JSONDecoder().decode(DayPlan.self, from: data) { return plan }
         return freshPlan(for: today)
     }
@@ -381,7 +386,7 @@ final class LifeModel {
     }
 
     private func recalculate() {
-        forecasts = LifePlanner.forecasts(today: today, input: input(mandatoryOnTrack: false))
+        forecasts = LifePlanner.forecasts(today: max(today, Timeline.prepStart), input: input(mandatoryOnTrack: false))
         updateAchievements()
         publishWidget()
         scheduleReminders()
@@ -768,7 +773,9 @@ final class LifeModel {
     func plannedReminders() -> [PlannedNotification] {
         let input = ReminderPlanner.Input(now: now(), preferences: state.notifications,
                                           days: [reminderDay(today, isToday: true), reminderDay(today.plus(1), isToday: false)])
-        return ReminderPlanner.plan(input)
+        let planned = ReminderPlanner.plan(input)
+        // Before the plan starts there's nothing to remind you about today; tomorrow's morning reminders still go.
+        return hasStarted ? planned : planned.filter { !$0.id.hasSuffix(".\(today)") }
     }
 
     private func reminderDay(_ day: DayKey, isToday: Bool) -> ReminderPlanner.Day {
@@ -908,7 +915,8 @@ final class LifeModel {
     }
 
     var nextUpTitle: String {
-        switch nextUp {
+        guard hasStarted else { return timeline.countdown(on: today) }
+        return switch nextUp {
         case .habit(let id): todayHabits.first { $0.id == id }?.title ?? "Today's habits"
         case .task(let id): ProjectCatalogue.task(id)?.title ?? "Today's task"
         case .laundry: "Laundry: \(state.laundry.nextAction.lowercased())"
