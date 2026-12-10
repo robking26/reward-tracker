@@ -65,6 +65,10 @@ struct TodayView: View {
                         }
                     }
                 }
+
+                if life.today < life.timeline.challengeStart {
+                    RoadToDayOneSection(day: life.today)
+                }
                 }
             }
             .listStyle(.insetGrouped)
@@ -158,6 +162,7 @@ private struct StartsSoonSections: View {
     var body: some View {
         let first = Timeline.prepStart
         let habits = life.habits(on: first).filter { $0.isCounted && $0.essential }
+        let tasks = life.plan(for: first).items.compactMap { ProjectCatalogue.task($0.taskID) }
         Section {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(life.timeline.countdown(on: life.today))
@@ -171,15 +176,24 @@ private struct StartsSoonSections: View {
             .listRowInsets(EdgeInsets(top: 0, leading: Spacing.xxs, bottom: Spacing.xs, trailing: Spacing.xxs))
         }
         Section {
-            ForEach(habits) { habit in
-                Label(habit.title, systemImage: habit.symbol)
-                    .foregroundStyle(Palette.textSecondary)
+            ForEach(habits.filter { $0.part != .evening }) { habit in
+                Label(habit.todoTitle, systemImage: habit.symbol).foregroundStyle(Palette.textPrimary)
+            }
+            ForEach(tasks) { task in
+                Label(task.project == .finances ? "A finances task: \(task.title.lowercased())" : task.title,
+                      systemImage: ProjectCatalogue.project(task.project).symbol)
+                    .foregroundStyle(Palette.textPrimary)
+            }
+            if life.plan(for: first).laundry {
+                Label("Laundry: put a load on", systemImage: "washer").foregroundStyle(Palette.textPrimary)
+            }
+            ForEach(habits.filter { $0.part == .evening }) { habit in
+                Label(habit.todoTitle, systemImage: habit.symbol).foregroundStyle(Palette.textPrimary)
             }
         } header: {
-            Text("Tomorrow")
-        } footer: {
-            Text("Plus a Life Reset task or two, planned for the day.")
+            Text(first == life.today.plus(1) ? "Tomorrow's list" : "\(first.longTitle)'s list")
         }
+        RoadToDayOneSection(day: first)
     }
 }
 
@@ -245,7 +259,7 @@ private struct HabitTodoRow: View {
             HStack(spacing: Spacing.s) {
                 TickCircle(done: done, fraction: Scoring.fraction(habit, progress), symbol: automatic ? habit.symbol : nil)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(habit.title)
+                    Text(habit.todoTitle)
                         .foregroundStyle(done ? Palette.textTertiary : Palette.textPrimary)
                         .strikethrough(done, color: Palette.textTertiary)
                     if let detail = detail(progress, done: done) {
@@ -258,7 +272,7 @@ private struct HabitTodoRow: View {
         }
         .buttonStyle(.plain)
         .contextMenu { menu }
-        .accessibilityLabel(habit.title)
+        .accessibilityLabel(habit.todoTitle)
         .accessibilityValue(done ? "Done" : (detail(progress, done: done) ?? "Not done"))
         .accessibilityHint(hint)
         .sensoryFeedback(.impact(weight: .light), trigger: tick)
@@ -275,13 +289,15 @@ private struct HabitTodoRow: View {
         switch habit.kind {
         case .steps:
             if progress?.hasData == false { return "Counted by Apple Health" }
-            return "\(Int(value).formatted()) of \(Int(habit.target).formatted())"
+            return value > 0 ? "\(Int(value).formatted()) so far · from Apple Health" : "Counted by Apple Health"
         case .workouts:
-            return "\(min(Int(value), Int(habit.target))) of \(Int(habit.target)) · 45 min each, counted from Train and Health"
+            return "\(min(Int(value), Int(habit.target))) of \(Int(habit.target)) done · counted from Train and Apple Health"
         case .amount where habit.unit == "ml":
-            return done ? nil : "\(Int(value).formatted()) of \(Int(habit.target).formatted()) ml · tap for +\(Int(waterStep))"
+            return done ? nil : "\(Int(value).formatted()) ml so far · tap for +\(Int(waterStep)) ml"
         case .amount, .minutes:
-            return done ? nil : "\(Int(habit.target)) \(habit.unit)" + (value > 0 ? " · \(Int(value)) so far" : "")
+            let note = habit.id == "exercise" ? habit.note : nil
+            let parts = [value > 0 ? "\(Int(value)) \(habit.unit) so far" : nil, note].compactMap { $0 }
+            return done || parts.isEmpty ? nil : parts.joined(separator: " · ")
         case .photo:
             return done ? nil : "Tap to take it"
         case .check:

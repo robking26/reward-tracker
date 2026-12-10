@@ -371,6 +371,11 @@ final class LifeModel {
         record.plan = try? JSONEncoder().encode(plan)
     }
 
+    var habitSettingsForDisplay: HabitCatalogue.Settings { state.habitSettings }
+
+    /// The plan for any day: today's kept plan, or a fresh one for another day (used for tomorrow's preview).
+    func plan(for day: DayKey) -> DayPlan { day == today ? todayPlan : freshPlan(for: day) }
+
     var todayPlan: DayPlan {
         guard hasStarted else { return DayPlan(day: today, items: [], laundry: false, dryOptions: []) }
         if let data = snapshots[today.description]?.plan, let plan = try? JSONDecoder().decode(DayPlan.self, from: data) { return plan }
