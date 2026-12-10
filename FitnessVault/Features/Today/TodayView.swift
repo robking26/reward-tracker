@@ -335,6 +335,7 @@ private struct NextUpCard: View {
         case .amount: "+\(Int(habit.quickAdds.dropFirst().first ?? habit.quickAdds.first ?? 1)) \(habit.unit)"
         case .minutes: "Log \(Int(habit.quickAdds.dropFirst().first ?? 30)) min"
         case .check, .steps: "Done"
+        case .workouts: "Log on the Train tab"
         }
     }
 
@@ -344,6 +345,7 @@ private struct NextUpCard: View {
         case .photo: showingCamera = true
         case .amount, .minutes: life.add(habit.quickAdds.dropFirst().first ?? habit.quickAdds.first ?? 1, to: habit)
         case .check, .steps: life.toggle(habit)
+        case .workouts: break
         }
     }
 }
