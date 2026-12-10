@@ -127,6 +127,7 @@ final class ScreenshotTests: XCTestCase {
             .environment(PreviewFixtures.journal())
             .environment(PreviewFixtures.teas())
             .environment(battery ?? PreviewFixtures.battery())
+            .environment(LifeModel(container: LifePersistence.makeContainer(inMemory: true), isLive: false))
             .preferredColorScheme(.dark)
         window.rootViewController = UIHostingController(rootView: root)
         window.makeKeyAndVisible()

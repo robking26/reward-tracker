@@ -145,7 +145,10 @@ enum LifePlanner {
     // MARK: Backward planning
 
     /// The latest day each open task can start and still let everything after it finish by its target.
-    static func latestStarts(_ tasks: [ProjectTask], _ states: [String: TaskState]) -> [String: DayKey] {
+    /// With a schedule, a start that falls on a day the task can't happen (Becky busy, away from home, too little time)
+    /// moves back to the last day it can.
+    static func latestStarts(_ tasks: [ProjectTask], _ states: [String: TaskState],
+                             schedule: ((DayKey) -> DaySchedule)? = nil) -> [String: DayKey] {
         var dependents: [String: [ProjectTask]] = [:]
         for task in tasks { for dep in task.dependsOn { dependents[dep, default: []].append(task) } }
         var memo: [String: DayKey] = [:]
@@ -153,8 +156,20 @@ enum LifePlanner {
         func duration(_ task: ProjectTask) -> Int {
             let st = state(task.id, states)
             if task.kind == .wait { return max(1, task.leadDays) }
-            if isDelegated(task, st) { return contractorLeadDays }
-            return max(1, Int((remainingHours(task, st) / 4).rounded(.up)))
+            // Once booked, the contractor's lead time is already running: what's left is the visit itself.
+            if isDelegated(task, st) { return st.stage >= .booked ? 1 : contractorLeadDays }
+            let days = max(1, Int((remainingHours(task, st) / 4).rounded(.up)))
+            // Outdoor jobs wait for dry days, roughly one in three: leave room for the weather.
+            return task.needsDry ? days * 3 : days
+        }
+
+        func possible(_ task: ProjectTask, on day: DayKey) -> Bool {
+            guard let schedule else { return true }
+            let sched = schedule(day)
+            if task.needsBecky && !sched.beckyFree { return false }
+            if task.kind == .physical && !sched.type.allowsPhysicalWork { return false }
+            let need = remainingHours(task, state(task.id, states))
+            return sched.taskLimit > 0 && sched.projectHours >= min(need, 1)
         }
 
         func latestStart(_ task: ProjectTask) -> DayKey {
@@ -163,7 +178,14 @@ enum LifePlanner {
             for next in dependents[task.id] ?? [] where !state(next.id, states).isClosed {
                 finish = min(finish, latestStart(next).plus(-task.waitDays))
             }
-            let start = finish.plus(-(duration(task) - 1))
+            var start = finish.plus(-(duration(task) - 1))
+            if task.kind != .wait && !isDelegated(task, state(task.id, states)) {
+                var steps = 0
+                while steps < 60 && !possible(task, on: start) {
+                    start = start.plus(-1)
+                    steps += 1
+                }
+            }
             memo[task.id] = start
             return start
         }
@@ -172,10 +194,26 @@ enum LifePlanner {
         return memo
     }
 
+    /// Tasks at the head of a lead-time chain: something after them waits on the outside world (a delivery, Mum, a visit).
+    static func leadsToWait(_ tasks: [ProjectTask]) -> Set<String> {
+        var dependents: [String: [ProjectTask]] = [:]
+        for task in tasks { for dep in task.dependsOn { dependents[dep, default: []].append(task) } }
+        var memo: [String: Bool] = [:]
+        func leads(_ id: String) -> Bool {
+            if let known = memo[id] { return known }
+            memo[id] = false
+            let result = (dependents[id] ?? []).contains { $0.kind == .wait || leads($0.id) }
+            memo[id] = result
+            return result
+        }
+        return Set(tasks.map(\.id).filter(leads))
+    }
+
     // MARK: Daily plan
 
     static func plan(for schedule: DaySchedule, input: Input, latest: [String: DayKey]? = nil) -> DayPlan {
-        let latest = latest ?? latestStarts(input.tasks, input.states)
+        let latest = latest ?? latestStarts(input.tasks, input.states, schedule: input.schedule)
+        let chainHeads = leadsToWait(input.tasks)
         var candidates: [(task: ProjectTask, score: Double)] = []
         var dryOptions: [String] = []
         for task in input.tasks {
@@ -184,7 +222,8 @@ enum LifePlanner {
                 let st = state(task.id, input.states)
                 let slack = Double(schedule.day.days(to: latest[task.id] ?? schedule.day))
                 var score = slack
-                if task.startsClock || isDelegated(task, st) { score -= 3 }
+                // Start the clocks early: orders, bookings, and whatever has to happen before them.
+                if task.startsClock || isDelegated(task, st) || chainHeads.contains(task.id) { score -= 3 }
                 if !ProjectCatalogue.project(task.project).mandatory { score += 2 }
                 score += Double(st.deferrals) * 0.5
                 score += Double(task.order) * 0.01
@@ -208,7 +247,8 @@ enum LifePlanner {
             var chunk = min(need, maxChunk)
             if chunk > hoursLeft {
                 // Start a big job with what's left of the day, but don't squeeze in a sliver.
-                guard hoursLeft >= 1 else { continue }
+                // A conversation with Becky can run over two shorter sittings.
+                guard hoursLeft >= (task.needsBecky ? 0.5 : 1) else { continue }
                 chunk = hoursLeft
             }
             items.append(PlannedItem(taskID: task.id, hours: chunk, arranging: arranging))
@@ -313,7 +353,7 @@ enum LifePlanner {
     /// Status, counts and a practical next step for every project.
     static func forecasts(today: DayKey, input: Input) -> [ProjectForecast] {
         let finishes = forecast(from: today, input: input)
-        let latest = latestStarts(input.tasks, input.states)
+        let latest = latestStarts(input.tasks, input.states, schedule: input.schedule)
         return ProjectCatalogue.projects.compactMap { project in
             if project.id == .laundry {
                 let laundry = input.laundry
