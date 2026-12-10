@@ -73,6 +73,10 @@ def register_ids():
     team = None
     for identifier, name in BUNDLE_IDS:
         status, body = call("GET", "/bundleIds", query={"filter[identifier]": identifier, "limit": 200})
+        if status >= 500:
+            # Apple's side. Xcode registers the IDs itself while signing, so carry on without this.
+            print(f"::warning::App Store Connect had a server error reading bundle IDs ({status}); continuing.")
+            return
         if status != 200:
             sys.exit(f"Couldn't read bundle IDs ({status}): {errors(body)}. Is the key's access Admin?")
         match = next((d for d in body["data"] if d["attributes"]["identifier"] == identifier), None)
