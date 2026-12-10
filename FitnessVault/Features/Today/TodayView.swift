@@ -162,7 +162,7 @@ private struct StartsSoonSections: View {
     var body: some View {
         let first = Timeline.prepStart
         let habits = life.habits(on: first).filter { $0.isCounted && $0.essential }
-        let tasks = life.plan(for: first).items.compactMap { ProjectCatalogue.task($0.taskID) }
+        let plan = life.plan(for: first)
         Section {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(life.timeline.countdown(on: life.today))
@@ -179,12 +179,21 @@ private struct StartsSoonSections: View {
             ForEach(habits.filter { $0.part != .evening }) { habit in
                 Label(habit.todoTitle, systemImage: habit.symbol).foregroundStyle(Palette.textPrimary)
             }
-            ForEach(tasks) { task in
-                Label(task.project == .finances ? "A finances task: \(task.title.lowercased())" : task.title,
-                      systemImage: ProjectCatalogue.project(task.project).symbol)
-                    .foregroundStyle(Palette.textPrimary)
+            ForEach(plan.items) { item in
+                if let task = ProjectCatalogue.task(item.taskID) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(task.todoTitle(arranging: item.arranging, stage: life.taskState(task.id).stage))
+                                .foregroundStyle(Palette.textPrimary)
+                            Text(task.todoDetail(item, arranging: item.arranging))
+                                .font(.caption).foregroundStyle(Palette.textSecondary)
+                        }
+                    } icon: {
+                        Image(systemName: item.arranging ? "phone" : ProjectCatalogue.project(task.project).symbol)
+                    }
+                }
             }
-            if life.plan(for: first).laundry {
+            if plan.laundry {
                 Label("Laundry: put a load on", systemImage: "washer").foregroundStyle(Palette.textPrimary)
             }
             ForEach(habits.filter { $0.part == .evening }) { habit in
@@ -368,7 +377,7 @@ private struct TaskTodoRow: View {
                 HStack(spacing: Spacing.s) {
                     TickCircle(done: done, fraction: 0, symbol: arranging ? "phone" : nil)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(arranging ? "Arrange: \(task.title)" : task.title)
+                        Text(task.todoTitle(arranging: arranging, stage: state.stage))
                             .foregroundStyle(done ? Palette.textTertiary : Palette.textPrimary)
                             .strikethrough(done, color: Palette.textTertiary)
                             .multilineTextAlignment(.leading)
@@ -397,7 +406,7 @@ private struct TaskTodoRow: View {
 
     private func subtitle(_ state: TaskState, arranging: Bool) -> String {
         var parts = [task.project == .finances ? "Finances" : ProjectCatalogue.project(task.project).title]
-        if arranging { parts.append(state.stage.nextStep) } else if item.hours > 0 { parts.append(PlanFormat.hours(item.hours)) }
+        if arranging { parts.append("a call or email; a professional does the job") } else if item.hours > 0 { parts.append(PlanFormat.hours(item.hours)) }
         if task.needsBecky { parts.append("with Becky") }
         return parts.joined(separator: " · ")
     }

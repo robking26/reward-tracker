@@ -20,6 +20,22 @@ extension HabitOccurrence {
     }
 }
 
+extension ProjectTask {
+    /// The to-do wording. A job handed to a professional reads as the small step due today,
+    /// "Get quotes: tidy the attic…", never as the whole job.
+    func todoTitle(arranging: Bool, stage: ContractorStage) -> String {
+        guard arranging else { return title }
+        return "\(stage.nextStep): \(title.prefix(1).lowercased())\(title.dropFirst())"
+    }
+
+    /// The line under it: which project, and how long today's piece takes.
+    func todoDetail(_ item: PlannedItem, arranging: Bool) -> String {
+        let projectTitle = project == .finances ? "Finances" : ProjectCatalogue.project(project).title
+        if arranging { return "\(projectTitle) · a phone call or email, then a professional does the job" }
+        return item.hours > 0 ? "\(projectTitle) · about \(PlanFormat.hours(item.hours))" : projectTitle
+    }
+}
+
 /// On Today, every day until 1 February: where each target is now against where it needs to be on Day 1,
 /// and how far each Life Reset goal has got. Everything in one place, no tab-hopping.
 struct RoadToDayOneSection: View {
