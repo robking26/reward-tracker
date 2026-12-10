@@ -207,9 +207,11 @@ struct SecondaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(tint)
-            .lineLimit(1)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
             .minimumScaleFactor(0.8)
             .padding(.horizontal, Spacing.m)
+            .padding(.vertical, Spacing.xxs)
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(fill, in: Capsule())
             .opacity(configuration.isPressed ? 0.7 : 1)

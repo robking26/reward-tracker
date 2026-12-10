@@ -19,7 +19,7 @@ struct ChallengeTodayCard: View {
                                subtitle: decision.state == .interrupted
                                ? "Rest comes first. Every record, photo and point is kept."
                                : "Missed: \(decision.missing.map(\.shortTitle).joined(separator: ", ")). Every record, photo and point is kept.")
-                    Button("Check the records (a logging or sync error)") { detail = decision.day }
+                    Button("Check the records") { detail = decision.day }
                         .buttonStyle(SecondaryButtonStyle())
                     Button("Continue with a modified plan") { life.continueModified(after: decision.day) }
                         .buttonStyle(SecondaryButtonStyle())

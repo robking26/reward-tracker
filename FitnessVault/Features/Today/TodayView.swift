@@ -126,12 +126,16 @@ private struct TodayHeader: View {
 
 private struct RingsCard: View {
     @Environment(LifeModel.self) private var life
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var inspecting: Ring?
 
     var body: some View {
         let rings = life.rings
         let points = life.points
-        HStack(alignment: .center, spacing: Spacing.m) {
+        // At the largest text sizes the legend goes under the rings so words aren't broken.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.m))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.m))
+        layout {
             TriRingsView(move: rings[.move] ?? 0, train: rings[.train] ?? 0, habits: rings[.habits] ?? 0, lineWidth: 15)
                 .frame(width: 132, height: 132)
                 .animation(.spring(duration: 0.6), value: rings)
@@ -498,6 +502,8 @@ private struct HabitRow: View {
                             life.add(amount, to: habit)
                         }
                         .font(.footnote.weight(.semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .fixedSize()
                         .buttonStyle(.bordered)
                         .tint(Palette.accent)
                         .accessibilityLabel("Add \(Int(amount)) \(habit.unit)")
