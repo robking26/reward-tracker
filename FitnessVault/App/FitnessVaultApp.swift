@@ -49,6 +49,10 @@ struct FitnessVaultApp: App {
         let journal = JournalModel(container: container)
         _journal = State(initialValue: journal)
         life.journaled = { !journal.entries(on: $0).isEmpty }
+        // Reminders are planned from what's left and only sent once you've allowed notifications.
+        life.reminders = LocalReminderScheduler(prefix: ReminderCategory.prefix, asksPermission: false)
+        LifeNotificationHandler.shared.life = life
+        LifeNotificationHandler.shared.install()
         _life = State(initialValue: life)
         // The watch can skip rest or end the workout; the iPhone stays the logger.
         WatchBridge.shared.onCommand = { command in

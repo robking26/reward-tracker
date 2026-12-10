@@ -18,6 +18,8 @@ struct TodayView: View {
                     TodayHeader(dayTypeSheet: $dayTypeSheet)
                     RingsCard(inspecting: $inspecting)
                     NextUpCard(showingCamera: $showingCamera, openTask: $openTask)
+                    ReminderPermissionBanner()
+                    WeeklyFocusBanner()
                     if let risk = worstRisk {
                         RiskBanner(forecast: risk)
                     }
@@ -544,7 +546,12 @@ private struct HabitRow: View {
         case .amount, .minutes:
             if life.isDone(habit) { customAmount = habit } else { life.add(habit.quickAdds.first ?? 1, to: habit) }
         case .check:
-            life.toggle(habit)
+            // The journal habit opens the reflection; it's ticked by writing one.
+            if habit.id == "journal" && !life.isDone(habit) {
+                AppRouter.shared.sheet = .reflection
+            } else {
+                life.toggle(habit)
+            }
         case .steps, .workouts:
             break
         }

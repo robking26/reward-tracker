@@ -23,6 +23,8 @@ final class LifeModel {
     private(set) var healthWorkouts: [String: [WorkoutEntry]] = [:]
     /// Days with a finished gym session, for achievements.
     @ObservationIgnored var gymDays: () -> Set<DayKey> = { [] }
+    /// Schedules the day's reminders. Nil in tests and the date preview.
+    @ObservationIgnored var reminders: ReminderScheduling?
     /// Weight and body fat from Apple Health (smart scales), oldest first.
     private(set) var healthBody: [BodyEntry] = []
 
@@ -97,8 +99,18 @@ final class LifeModel {
     /// Called when the app comes to the front, so a new day gets its plan and late Health data is reflected.
     func refresh() {
         guard started else { return start() }
+        reloadLogs()
         ensureSnapshots()
         recalculate()
+    }
+
+    /// Picks up anything the widget logged into the shared store while the app was in the background.
+    private func reloadLogs() {
+        let cutoff = Timeline.prepStart.plus(-7).description
+        let fresh = (try? context.fetch(FetchDescriptor<HabitLogRecord>(predicate: #Predicate { $0.day >= cutoff }))) ?? []
+        guard fresh.count != logs.count || Set(fresh.map(\.id)) != Set(logs.map(\.id)) else { return }
+        logs = fresh
+        habitCache = [:]
     }
 
     private func saveState() {
@@ -325,7 +337,11 @@ final class LifeModel {
         try? context.save()
         updateAchievements()
         publishWidget()
+        scheduleReminders()
     }
+
+    /// Called after a journal entry is saved, edited or deleted: the journal habit and widget follow it.
+    func journalChanged() { habitsChanged() }
 
     // MARK: The day's plan
 
@@ -368,6 +384,7 @@ final class LifeModel {
         forecasts = LifePlanner.forecasts(today: today, input: input(mandatoryOnTrack: false))
         updateAchievements()
         publishWidget()
+        scheduleReminders()
     }
 
     private func projectsChanged() {
@@ -722,6 +739,106 @@ final class LifeModel {
         saveState()
     }
 
+    // MARK: Reminders
+
+    var notificationPreferences: NotificationPreferences { state.notifications }
+
+    func setNotificationPreferences(_ preferences: NotificationPreferences) {
+        state.notifications = preferences
+        saveState()
+        scheduleReminders()
+    }
+
+    /// Re-plans today's and tomorrow's reminders from what's actually left. Anything already done drops out.
+    func scheduleReminders() {
+        guard isLive, started, let reminders else { return }
+        reminders.replace(with: plannedReminders())
+    }
+
+    func plannedReminders() -> [PlannedNotification] {
+        let input = ReminderPlanner.Input(now: now(), preferences: state.notifications,
+                                          days: [reminderDay(today, isToday: true), reminderDay(today.plus(1), isToday: false)])
+        return ReminderPlanner.plan(input)
+    }
+
+    private func reminderDay(_ day: DayKey, isToday: Bool) -> ReminderPlanner.Day {
+        let habits = self.habits(on: day).filter(\.isCounted)
+        let progress = isToday ? todayProgress : [:]
+        let essentials = habits.filter(\.essential)
+        let left = essentials.filter { !Scoring.isDone($0, progress[$0.id]) }.map { (title: $0.title, part: $0.part) }
+        let plan = isToday ? todayPlan : freshPlan(for: day)
+        let task = plan.items.compactMap { ProjectCatalogue.task($0.taskID) }.first { !taskState($0.id).isClosed }
+        let workouts = isToday ? habits.first { $0.id == "exercise" }.flatMap { Scoring.remainingText($0, progress[$0.id]) } : nil
+        let weighIn = habits.first { $0.id == "weigh-in" }.map { !Scoring.isDone($0, progress[$0.id]) } ?? false
+        var risk: (project: ProjectID, message: String)?
+        if day <= Timeline.lifeResetDeadline {
+            let pressing = forecasts.filter { ProjectCatalogue.project($0.project).mandatory }.sorted { $0.status.severity < $1.status.severity }
+            for forecast in pressing {
+                if let message = ReminderPlanner.riskMessage(forecast, title: ProjectCatalogue.project(forecast.project).title) {
+                    risk = (forecast.project, message)
+                    break
+                }
+            }
+        }
+        let toPreferred = day <= Timeline.preferredFinish ? day.days(to: Timeline.preferredFinish) : nil
+        return ReminderPlanner.Day(day: day, type: schedule(for: day).type, essentialsLeft: left, essentialsTotal: essentials.count,
+                                   task: task, workoutsLeft: workouts, weighInDue: weighIn,
+                                   challengeDay: timeline.challengeDayNumber(on: day),
+                                   reviewDue: review(for: day.weekStart) == nil, risk: risk, daysToPreferredFinish: toPreferred)
+    }
+
+    // MARK: Sunday review
+
+    func review(for week: DayKey) -> WeeklyReviewNote? { state.reviews[week.description] }
+
+    var reviewedWeeks: Set<DayKey> { Set(state.reviews.keys.compactMap(DayKey.init(string:))) }
+
+    var weekToReview: DayKey { WeeklyReview.weekToReview(today: today, reviewed: reviewedWeeks) }
+
+    func saveReview(_ note: WeeklyReviewNote, for week: DayKey) {
+        state.reviews[week.description] = note
+        saveState()
+        scheduleReminders()
+    }
+
+    /// Last week's "what should change", shown on Today during the following week.
+    var weeklyFocus: String? {
+        let text = review(for: today.weekStart.plus(-7))?.change.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
+    }
+
+    /// The week's figures, ready for the summary. Mood comes from the journal and is added by the caller.
+    func reviewInput(for week: DayKey) -> WeeklyReview.Input {
+        let end = min(week.plus(6), today)
+        let days = week.through(end).filter { snapshots[$0.description] != nil }.map { day -> WeeklyReview.DayFigures in
+            let habits = self.habits(on: day)
+            let progress = self.progress(on: day)
+            let essentials = habits.filter { $0.essential && $0.isCounted }
+            let exercise = habits.first { $0.id == "exercise" }
+            return WeeklyReview.DayFigures(
+                day: day, essentials: essentials.count,
+                essentialsDone: essentials.filter { Scoring.isDone($0, progress[$0.id]) }.count,
+                completion: Scoring.completion(habits, progress), points: Scoring.points(habits, progress).total,
+                workouts: qualifyingWorkouts(on: day).count,
+                exerciseDone: exercise.map { Scoring.isDone($0, progress[$0.id]) } ?? false)
+        }
+        let previous = weekPoints(containing: week.plus(-7))
+        let completed = ProjectCatalogue.tasks.filter { task in
+            guard let done = taskState(task.id).completedOn, taskState(task.id).isClosed else { return false }
+            return done >= week && done <= end
+        }.map(\.title)
+        let trend = BodyStats.trend(BodyStats.dailyWeights(bodyEntries))
+        let before = trend.last { $0.day < week } ?? trend.first { $0.day >= week && $0.day <= end }
+        let after = trend.last { $0.day <= end }
+        let photos = week.through(end).filter { photoDays.contains($0.description) }.count
+        return WeeklyReview.Input(
+            week: week, days: days,
+            previousWeekPoints: previous.isEmpty ? nil : Int(previous.reduce(0) { $0 + $1.points }.rounded(.down)),
+            tasksCompleted: completed, risks: forecasts.filter { ProjectCatalogue.project($0.project).mandatory || $0.status != .onTrack },
+            weightStartKg: before?.kg, weightEndKg: (after?.day ?? week) >= week ? after?.kg : nil,
+            photoDays: photos, moods: [], previousMoods: [])
+    }
+
     // MARK: Widget
 
     private func publishWidget() {
@@ -735,9 +852,49 @@ final class LifeModel {
             move: rings[.move] ?? 0, train: rings[.train] ?? 0, habits: rings[.habits] ?? 0,
             points: Scoring.points(habits, progress).rounded, weekPoints: weekTotal,
             completion: Scoring.completion(habits, progress), nextUp: nextUpTitle,
-            remaining: remaining.prefix(4).map(\.title), remainingCount: remaining.count, updatedAt: now())
+            remaining: remaining.prefix(4).map(\.title), remainingCount: remaining.count, updatedAt: now(),
+            items: widgetItems(habits, progress), water: amount("water", habits, progress), steps: amount("steps", habits, progress),
+            workouts: habits.first { $0.id == "exercise" }.flatMap { habit in
+                Scoring.remainingText(habit, progress[habit.id]).map { "\(habit.title): \($0)" }
+            },
+            nextTask: widgetTaskTitle, challengeDay: timeline.challengeDayNumber(on: today))
         LifeWidgetSnapshot.save(snapshot)
         WidgetCenter.shared.reloadTimelines(ofKind: LifeWidgetSnapshot.kind)
+        WidgetCenter.shared.reloadTimelines(ofKind: LifeWidgetSnapshot.stepsKind)
+    }
+
+    /// Today's counted habits for the widget, essentials first. Only one-tap habits and water can be logged there.
+    private func widgetItems(_ habits: [HabitOccurrence], _ progress: [String: HabitProgress]) -> [LifeWidgetSnapshot.Item] {
+        let counted = habits.filter(\.isCounted)
+        let ordered = counted.filter(\.essential) + counted.filter { !$0.essential }
+        return ordered.prefix(12).map { habit in
+            let kind: LifeWidgetSnapshot.Item.Kind
+            if habit.kind == .check && habit.id != "journal" { kind = .check }
+            else if habit.id == "water" { kind = .water }
+            else { kind = .shown }
+            let detail: String?
+            switch habit.kind {
+            case .amount, .minutes, .steps, .workouts:
+                let value = progress[habit.id]?.value ?? 0
+                detail = "\(Int(value).formatted()) / \(Int(habit.target).formatted())" + (habit.unit.isEmpty ? "" : " \(habit.unit)")
+            case .check, .photo:
+                detail = nil
+            }
+            return LifeWidgetSnapshot.Item(id: habit.id, title: habit.title, symbol: habit.symbol, kind: kind,
+                                           done: Scoring.isDone(habit, progress[habit.id]), essential: habit.essential, detail: detail)
+        }
+    }
+
+    private func amount(_ id: String, _ habits: [HabitOccurrence], _ progress: [String: HabitProgress]) -> LifeWidgetSnapshot.Amount? {
+        guard let habit = habits.first(where: { $0.id == id && $0.isCounted }) else { return nil }
+        if habit.kind == .steps && progress[id]?.hasData == false { return nil }
+        return LifeWidgetSnapshot.Amount(value: progress[id]?.value ?? 0, target: habit.target)
+    }
+
+    /// The next planned task, without finance details (widgets can sit on the Lock Screen or be seen by others).
+    private var widgetTaskTitle: String? {
+        guard let next = plannedTasks().first(where: { !LifePlanner.state($0.task.id, state.tasks).isClosed })?.task else { return nil }
+        return next.project == .finances ? "A finances task" : next.title
     }
 
     var nextUpTitle: String {

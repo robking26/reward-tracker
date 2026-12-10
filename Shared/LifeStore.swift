@@ -1,0 +1,77 @@
+import Foundation
+import SwiftData
+
+/// One thing recorded against a habit: a tick, 500 ml of water, 10 pages. Undo deletes the latest one.
+@Model
+final class HabitLogRecord {
+    var id: UUID = UUID()
+    var habitID: String = ""
+    /// `yyyy-MM-dd`, UK time.
+    var day: String = ""
+    var amount: Double = 0
+    var createdAt: Date = Date.distantPast
+    /// "app" or "widget".
+    var source: String = "app"
+
+    init(habitID: String, dayString: String, amount: Double, createdAt: Date, source: String = "app") {
+        self.habitID = habitID
+        self.day = dayString
+        self.amount = amount
+        self.createdAt = createdAt
+        self.source = source
+    }
+}
+
+/// The day's habits and targets as they stood when the day began, plus its kept plan.
+@Model
+final class DaySnapshotRecord {
+    var day: String = ""
+    var levelIndex: Int = 0
+    var dayType: String = ""
+    var habits: Data = Data()
+    var plan: Data?
+    var createdAt: Date = Date.distantPast
+
+    init(dayString: String, levelIndex: Int, dayTypeRaw: String, habits: Data, createdAt: Date) {
+        self.day = dayString
+        self.levelIndex = levelIndex
+        self.dayType = dayTypeRaw
+        self.habits = habits
+        self.createdAt = createdAt
+    }
+}
+
+/// Everything else about the Life Reset: task states, laundry, schedule changes and settings, as one record.
+@Model
+final class LifeStateRecord {
+    var key: String = "main"
+    var data: Data = Data()
+    var updatedAt: Date = Date.distantPast
+
+    init(data: Data, updatedAt: Date) {
+        self.data = data
+        self.updatedAt = updatedAt
+    }
+}
+
+/// The Life store lives in the App Group container so the widget reads and writes the same records.
+enum LifePersistence {
+    static let schema = Schema([HabitLogRecord.self, DaySnapshotRecord.self, LifeStateRecord.self])
+
+    static func makeContainer(inMemory: Bool = false) -> ModelContainer {
+        let configuration: ModelConfiguration
+        if inMemory {
+            configuration = ModelConfiguration("Life", schema: schema, isStoredInMemoryOnly: true)
+        } else if let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetSnapshotStore.appGroup) {
+            configuration = ModelConfiguration("Life", schema: schema, url: folder.appending(path: "Life.store"))
+        } else {
+            configuration = ModelConfiguration("Life", schema: schema)
+        }
+        do {
+            return try ModelContainer(for: schema, configurations: [configuration])
+        } catch {
+            // Never lose the main app to the new store: fall back to memory and say so in Settings.
+            return try! ModelContainer(for: schema, configurations: [ModelConfiguration("Life", schema: schema, isStoredInMemoryOnly: true)])
+        }
+    }
+}

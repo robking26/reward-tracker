@@ -30,14 +30,47 @@ final class JournalModel {
     }
 
     @discardableResult
-    func add(mood: Mood, feelings: [String], text: String, prompt: String? = nil, routineItemID: String? = nil) -> JournalEntry {
+    func add(mood: Mood, feelings: [String], text: String, prompt: String? = nil, routineItemID: String? = nil,
+             energy: Int? = nil, answers: [String]? = nil) -> JournalEntry {
         let entry = JournalEntry(date: now(), mood: mood, feelings: feelings,
                                  text: text.trimmingCharacters(in: .whitespacesAndNewlines), prompt: prompt,
                                  routineItemID: routineItemID)
+        entry.energy = energy
+        entry.answers = answers.map(Self.cleaned)
         context.insert(entry)
         try? context.save()
         reload()
         return entry
+    }
+
+    /// Changes an entry in place. Its date stays the same.
+    func update(_ entry: JournalEntry, mood: Mood, feelings: [String], text: String, energy: Int?, answers: [String]?) {
+        entry.moodRaw = mood.rawValue
+        entry.feelings = feelings
+        entry.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        entry.energy = energy
+        entry.answers = answers.map(Self.cleaned)
+        try? context.save()
+        reload()
+    }
+
+    private static func cleaned(_ answers: [String]) -> [String] {
+        answers.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    /// Average mood and energy for each day with an entry in a range, for the Sunday review.
+    func dailyMoodAndEnergy(from start: DayKey, through end: DayKey) -> [(day: DayKey, mood: Double, energy: Double?)] {
+        let grouped = Dictionary(grouping: entries.filter {
+            let day = DayKey($0.date, calendar: calendar)
+            return day >= start && day <= end
+        }) { DayKey($0.date, calendar: calendar) }
+        return grouped.keys.sorted().map { day in
+            let list = grouped[day] ?? []
+            let mood = Double(list.reduce(0) { $0 + $1.moodRaw }) / Double(max(1, list.count))
+            let energies = list.compactMap(\.energy)
+            let energy = energies.isEmpty ? nil : Double(energies.reduce(0, +)) / Double(energies.count)
+            return (day, mood, energy)
+        }
     }
 
     func delete(_ entry: JournalEntry) {

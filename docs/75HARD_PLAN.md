@@ -392,7 +392,10 @@ HealthKit, widgets, notifications and the camera can only be checked on your iPh
 - **D16.** Weight is stored in kilograms and shown in stone and pounds by default. Your entry replaces Apple Health's for that day. The headline is a smoothed trend, with a note when a reading is within the normal 1 kg swing. The weekly weigh-in is an optional habit (Sunday by default).
 - **D17.** Calories use Mifflin–St Jeor with an activity factor, cap the planned loss at 1% of body weight (up to 1 kg) a week, never go below resting energy or 1,500/1,200 kcal, and show every assumption.
 - **D18.** Achievements are earned once and kept, with the day they were earned. Challenge milestones count complete days from Day 1 without a gap.
+- **D19.** Widgets write straight to the same Life store as the app (it lives in the App Group) and update their own copy at once; the app recalculates rings and points when it next opens. A widget tick is ignored if that habit is already ticked today. Project tasks can't be completed from a widget: it opens the Life tab.
+- **D20.** Reminders are planned from what's actually left and re-planned whenever something changes, so finished things drop out. Only today and tomorrow are scheduled, nothing before 7:00 or after 21:30, no nudges on days marked ill, and finance task titles never appear on the Lock Screen. Permission is asked in context from Today, not at first launch.
+- **D21.** The journal habit opens a reflection with four optional prompts, mood and optional energy. Entries can be edited. The Sunday review shows counts and trends side by side with no claims about cause, and what you want to change shows on Today the following week.
 - [x] M5 Progress
-- [ ] M6 System
+- [x] M6 System
 - [ ] M7 Challenge
 - [ ] M8 Polish

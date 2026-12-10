@@ -4,21 +4,37 @@ import SwiftUI
 /// The money vault, the kitchen and the calendar planner are no longer shown; their data is kept.
 struct RootView: View {
     @State private var showingSettings = false
+    @State private var router = AppRouter.shared
 
     var body: some View {
-        TabView {
+        TabView(selection: $router.tab) {
             TodayView(showingSettings: $showingSettings)
                 .tabItem { Label("Today", systemImage: "checklist") }
+                .tag(AppRouter.Tab.today)
             GymView(showingSettings: $showingSettings)
                 .tabItem { Label("Train", systemImage: "figure.strengthtraining.traditional") }
+                .tag(AppRouter.Tab.train)
             TransformationProgressView(showingSettings: $showingSettings)
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tag(AppRouter.Tab.progress)
             LifeView(showingSettings: $showingSettings)
                 .tabItem { Label("Life", systemImage: "house") }
+                .tag(AppRouter.Tab.life)
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView()
         }
+        .sheet(item: $router.sheet) { sheet in
+            NavigationStack {
+                switch sheet {
+                case .reflection: ReflectionComposer()
+                case .weeklyReview: WeeklyReviewView()
+                case .weighIn: WeighInSheet()
+                }
+            }
+            .presentationBackground(Palette.background)
+        }
+        .onOpenURL { router.open($0) }
     }
 }
 

@@ -37,6 +37,7 @@ struct JournalSnapshot: Hashable, Sendable {
     var date: Date
     var mood: Mood
     var feelings: [String]
+    var energy: Int? = nil
 }
 
 enum JournalStats {

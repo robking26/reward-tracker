@@ -36,7 +36,7 @@ struct JournalCard: View {
         }
         .surface()
         .sheet(isPresented: $writing) {
-            NavigationStack { JournalComposer(prompt: nil) { _ in } }
+            NavigationStack { ReflectionComposer() }
                 .presentationBackground(Palette.background)
         }
     }
@@ -152,7 +152,7 @@ struct JournalComposer: View {
     }
 }
 
-private struct MoodButton: View {
+struct MoodButton: View {
     let mood: Mood
     let selected: Bool
     let action: () -> Void
@@ -226,7 +226,7 @@ struct JournalView: View {
             }
         }
         .sheet(isPresented: $writing) {
-            NavigationStack { JournalComposer(prompt: nil) { _ in } }
+            NavigationStack { ReflectionComposer() }
                 .presentationBackground(Palette.background)
         }
     }
@@ -359,9 +359,11 @@ private struct JournalEntryRow: View {
 
 private struct JournalEntryView: View {
     @Environment(JournalModel.self) private var journal
+    @Environment(LifeModel.self) private var life
     @Environment(\.dismiss) private var dismiss
     let entry: JournalEntry
     @State private var confirmingDelete = false
+    @State private var editing = false
 
     var body: some View {
         ScrollView {
@@ -382,6 +384,7 @@ private struct JournalEntryView: View {
                         .font(.headline)
                         .foregroundStyle(Palette.textSecondary)
                 }
+                ReflectionAnswers(entry: entry)
                 if !entry.text.isEmpty {
                     Text(entry.text)
                         .font(.body)
@@ -405,15 +408,26 @@ private struct JournalEntryView: View {
         .navigationTitle("Entry")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .destructiveAction) {
-                Button("Delete", role: .destructive) { confirmingDelete = true }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Edit", systemImage: "pencil") { editing = true }
+                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("Entry options")
             }
         }
         .confirmationDialog("Delete this entry?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 journal.delete(entry)
+                life.journalChanged()
                 dismiss()
             }
+        }
+        .sheet(isPresented: $editing) {
+            NavigationStack { ReflectionComposer(editing: entry) }
+                .presentationBackground(Palette.background)
         }
     }
 }
