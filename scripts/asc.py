@@ -3,6 +3,7 @@
 
   register-ids   Registers the app's bundle IDs (so the app can be created in App Store Connect) and
                  prints the team ID they belong to.
+  check-app      Fails with a clear message if the app hasn't been created in App Store Connect yet.
   setup-testers  Makes an internal TestFlight group that gets every build automatically and adds the
                  account's App Store Connect users to it.
 
@@ -83,6 +84,17 @@ def register_ids():
                 f.write(f"team={team}\n")
 
 
+def check_app():
+    status, body = call("GET", "/apps", query={"filter[bundleId]": APP_ID})
+    if status != 200:
+        sys.exit(f"::error::App Store Connect refused the request ({status}): {errors(body)}. "
+                 "Check App Store Connect → Business for an agreement waiting to be accepted.")
+    if not [a for a in body.get("data", []) if a["attributes"]["bundleId"] == APP_ID]:
+        sys.exit(f"::error::There's no app with bundle ID {APP_ID} in App Store Connect yet. "
+                 "Create it (Apps → + → New App), then run the deploy again.")
+    print(f"App record for {APP_ID} found")
+
+
 def setup_testers():
     status, body = call("GET", "/apps", query={"filter[bundleId]": APP_ID})
     apps = [a for a in body.get("data", []) if a["attributes"]["bundleId"] == APP_ID]
@@ -131,4 +143,4 @@ def setup_testers():
 
 
 if __name__ == "__main__":
-    {"register-ids": register_ids, "setup-testers": setup_testers}[sys.argv[1]]()
+    {"register-ids": register_ids, "check-app": check_app, "setup-testers": setup_testers}[sys.argv[1]]()

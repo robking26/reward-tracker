@@ -96,6 +96,11 @@ jobs:
           echo "TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
           echo "Signing with team $TEAM_ID"
 
+      - name: Check the app exists in App Store Connect
+        if: steps.keys.outputs.ready == 'true'
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" scripts/asc.py check-app
+
       # Automatic signing: Xcode registers the app IDs, capabilities and profiles it needs with the API key.
       - name: Archive
         if: steps.keys.outputs.ready == 'true'
@@ -142,7 +147,11 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             2>&1 | tee export.log | grep -E "error|Upload|EXPORT|uploaded" || true
-          grep -q "EXPORT SUCCEEDED\|Uploaded" export.log || { tail -80 export.log; exit 1; }
+          if ! grep -q "EXPORT SUCCEEDED\|Uploaded" export.log; then
+            tail -40 export.log
+            grep -q "No Accounts with App Store Connect Access" export.log && echo "::error::Apple refused the upload. Check the API key's access is Admin (Users and Access → Integrations), and that App Store Connect → Business has no agreement waiting."
+            exit 1
+          fi
           echo "::notice::Build $BUILD_NUMBER uploaded. It appears in TestFlight after Apple finishes processing (usually 5–15 minutes)."
 
       # An internal TestFlight group that gets every build, with you in it. Safe to run every time.
