@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The Points tab: a month calendar of Vitality activity points, worked out from Apple Health exactly as the
-/// Vitality app scores them (see `VitalityRules`). Each week shows its total against the 40-point cap.
+/// Vitality app scores them (see `VitalityRules`), laid out like Vitality's points statement: a ring per day,
+/// filled by points out of 8, and a big ring for the week against the 40-point cap. In 75 Hard's colours.
 struct PointsCalendarView: View {
     @Environment(AppModel.self) private var model
     @Environment(LifeModel.self) private var life
@@ -103,38 +104,102 @@ private struct MonthHeader: View {
     }
 }
 
+/// The big ring for the week: points so far against the 40-point cap, with a small ring for each day underneath.
 private struct PointsSummary: View {
     let month: MonthKey
     let today: DayKey
     let counted: [DayKey: Int]
 
+    private static let dayNames = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+
     var body: some View {
         let monthTotal = counted.filter { $0.key.monthKey == month }.values.reduce(0, +)
-        let thisWeek = counted.filter { $0.key.weekStart == today.weekStart }.values.reduce(0, +)
-        HStack(spacing: Spacing.m) {
-            Stat(value: "\(monthTotal)", label: month == today.monthKey ? "this month" : "in \(month.monthName(calendar: London.calendar))")
+        VStack(spacing: Spacing.m) {
             if month == today.monthKey {
-                Divider().frame(height: 36)
-                Stat(value: "\(thisWeek) / \(VitalityRules.weeklyCap)", label: "this week")
-                Divider().frame(height: 36)
-                Stat(value: "\(counted[today] ?? 0) / \(VitalityRules.dailyCap)", label: "today")
+                let week = today.weekStart
+                let thisWeek = (0..<7).compactMap { counted[week.plus($0)] }.reduce(0, +)
+                ZStack {
+                    PointsRing(fraction: Double(thisWeek) / Double(VitalityRules.weeklyCap), lineWidth: 10)
+                        .frame(width: 180, height: 180)
+                    VStack(spacing: 2) {
+                        Text("Activity points\nthis week")
+                            .font(.caption)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(Palette.textSecondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 2) {
+                            Text("\(thisWeek)").font(.display(52)).monospacedDigit().foregroundStyle(Palette.accent)
+                            Text("/\(VitalityRules.weeklyCap)").font(.title3).foregroundStyle(Palette.textSecondary)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Activity points this week: \(thisWeek) of \(VitalityRules.weeklyCap)")
+                HStack(spacing: 0) {
+                    ForEach(0..<7, id: \.self) { offset in
+                        let day = week.plus(offset)
+                        VStack(spacing: 6) {
+                            DayRing(points: day <= today ? counted[day] : nil, size: 34)
+                            Text(Self.dayNames[offset])
+                                .font(.caption2.weight(day == today ? .bold : .regular))
+                                .foregroundStyle(day == today ? Palette.accent : Palette.textTertiary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(day.longTitle)
+                        .accessibilityValue(day <= today ? "\(counted[day] ?? 0) points" : "Not yet")
+                    }
+                }
+                Text("\(monthTotal) points in \(month.monthName(calendar: London.calendar))")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.textSecondary)
+            } else {
+                Text("\(monthTotal) points in \(month.monthName(calendar: London.calendar))")
+                    .font(.headline)
+                    .foregroundStyle(Palette.textPrimary)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
         .surface()
     }
+}
 
-    private struct Stat: View {
-        let value: String
-        let label: String
+/// A grey track with the filled part in the accent colour, starting at the top and going clockwise.
+private struct PointsRing: View {
+    let fraction: Double
+    var lineWidth: CGFloat = 3
 
-        var body: some View {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(value).font(.display(24)).monospacedDigit().foregroundStyle(Palette.textPrimary)
-                Text(label).font(.caption).foregroundStyle(Palette.textSecondary)
-            }
-            .accessibilityElement(children: .combine)
+    var body: some View {
+        ZStack {
+            Circle().stroke(Palette.elevated, lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: min(1, max(0, fraction)))
+                .stroke(Palette.accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
         }
+    }
+}
+
+/// One day's ring: filled by points out of 8, the points in the middle. Eight is a full ring with an inner ring.
+/// Nil is a day still to come: an empty ring.
+private struct DayRing: View {
+    let points: Int?
+    let size: CGFloat
+
+    var body: some View {
+        let width = max(2, size * 0.08)
+        ZStack {
+            PointsRing(fraction: Double(points ?? 0) / Double(VitalityRules.dailyCap), lineWidth: width)
+            if (points ?? 0) >= VitalityRules.dailyCap {
+                Circle().stroke(Palette.accent, lineWidth: width * 0.5).padding(width * 1.6)
+            }
+            if let points {
+                Text("\(points)")
+                    .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.accent)
+            }
+        }
+        .frame(width: size, height: size)
     }
 }
 
@@ -151,7 +216,7 @@ private struct NoticeRow: View {
     }
 }
 
-/// Monday-first weeks, each with its total against the 40-point cap at the end of the row.
+/// Monday-first weeks: the date, and that day's ring underneath.
 private struct MonthGrid: View {
     let month: MonthKey
     let today: DayKey
@@ -163,25 +228,25 @@ private struct MonthGrid: View {
     var body: some View {
         let days = month.days(calendar: London.calendar)
         let weeks = weekStarts(days)
-        VStack(spacing: Spacing.xs) {
-            HStack(spacing: 4) {
+        VStack(spacing: Spacing.s) {
+            HStack(spacing: 0) {
                 ForEach(Array(Self.weekdays.enumerated()), id: \.offset) { _, letter in
                     Text(letter).font(.caption2.weight(.semibold)).foregroundStyle(Palette.textTertiary)
                         .frame(maxWidth: .infinity)
                 }
-                Text("Week").font(.caption2.weight(.semibold)).foregroundStyle(Palette.textTertiary)
-                    .frame(width: 48)
             }
             .accessibilityHidden(true)
             ForEach(weeks, id: \.self) { start in
-                HStack(spacing: 4) {
+                HStack(spacing: 0) {
                     ForEach(0..<7, id: \.self) { offset in
                         let day = start.plus(offset)
-                        DayCell(day: day, inMonth: day.monthKey == month, isToday: day == today, isFuture: day > today,
-                                points: counted[day], isSelected: selected == day) { selected = day }
+                        if day.monthKey == month {
+                            DayCell(day: day, isToday: day == today, isFuture: day > today,
+                                    points: counted[day], isSelected: selected == day) { selected = day }
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity, minHeight: 58)
+                        }
                     }
-                    WeekTotal(total: (0..<7).compactMap { counted[start.plus($0)] }.reduce(0, +),
-                              started: start <= today)
                 }
             }
         }
@@ -199,7 +264,6 @@ private struct MonthGrid: View {
 
 private struct DayCell: View {
     let day: DayKey
-    let inMonth: Bool
     let isToday: Bool
     let isFuture: Bool
     let points: Int?
@@ -208,60 +272,23 @@ private struct DayCell: View {
 
     var body: some View {
         Button(action: select) {
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
                 Text("\(day.day)")
-                    .font(.caption2.weight(isToday ? .bold : .regular))
-                    .foregroundStyle(dateColour)
-                Text(isFuture || points == nil ? " " : "\(points ?? 0)")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle((points ?? 0) >= 8 ? Palette.onAccent : Palette.textPrimary)
+                    .font(.footnote.weight(isToday ? .bold : .regular))
+                    .underline(isToday)
+                    .foregroundStyle(isToday ? Palette.accent : Palette.textPrimary)
+                DayRing(points: isFuture ? nil : (points ?? 0), size: 32)
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(fill, in: RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(isSelected ? Palette.textPrimary : (isToday ? Palette.accent : .clear), lineWidth: isSelected ? 2 : 1)
-            }
-            .opacity(inMonth ? 1 : 0.4)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .padding(.vertical, 2)
+            .background(isSelected ? Palette.elevated : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(isFuture)
         .accessibilityLabel(day.longTitle)
         .accessibilityValue(isFuture ? "Not yet" : "\(points ?? 0) points")
-    }
-
-    /// Readable on every fill: dark text on the brightest days, secondary text on lighter ones.
-    private var dateColour: Color {
-        let scored = !isFuture && (points ?? 0) > 0
-        if scored { return (points ?? 0) >= 8 ? Palette.onAccent.opacity(0.75) : Palette.textPrimary.opacity(0.7) }
-        return isToday ? Palette.accent : Palette.textTertiary
-    }
-
-    private var fill: Color {
-        guard !isFuture, let points else { return Palette.elevated.opacity(0.5) }
-        switch points {
-        case 8...: return Palette.accent
-        case 5...: return Palette.accent.opacity(0.55)
-        case 1...: return Palette.accent.opacity(0.28)
-        default: return Palette.elevated
-        }
-    }
-}
-
-private struct WeekTotal: View {
-    let total: Int
-    let started: Bool
-
-    var body: some View {
-        VStack(spacing: 2) {
-            Text(started ? "\(total)" : "–")
-                .font(.subheadline.weight(.bold).monospacedDigit())
-                .foregroundStyle(total >= VitalityRules.weeklyCap ? Palette.accent : Palette.textPrimary)
-            Text("/ \(VitalityRules.weeklyCap)").font(.caption2).foregroundStyle(Palette.textTertiary)
-        }
-        .frame(width: 48, height: 44)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(started ? "Week total \(total) of \(VitalityRules.weeklyCap)" : "Week not started")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
