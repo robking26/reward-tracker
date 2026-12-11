@@ -211,7 +211,7 @@ private struct DayCell: View {
             VStack(spacing: 2) {
                 Text("\(day.day)")
                     .font(.caption2.weight(isToday ? .bold : .regular))
-                    .foregroundStyle(isToday ? Palette.accent : Palette.textTertiary)
+                    .foregroundStyle(dateColour)
                 Text(isFuture || points == nil ? " " : "\(points ?? 0)")
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle((points ?? 0) >= 8 ? Palette.onAccent : Palette.textPrimary)
@@ -228,6 +228,13 @@ private struct DayCell: View {
         .disabled(isFuture)
         .accessibilityLabel(day.longTitle)
         .accessibilityValue(isFuture ? "Not yet" : "\(points ?? 0) points")
+    }
+
+    /// Readable on every fill: dark text on the brightest days, secondary text on lighter ones.
+    private var dateColour: Color {
+        let scored = !isFuture && (points ?? 0) > 0
+        if scored { return (points ?? 0) >= 8 ? Palette.onAccent.opacity(0.75) : Palette.textPrimary.opacity(0.7) }
+        return isToday ? Palette.accent : Palette.textTertiary
     }
 
     private var fill: Color {
