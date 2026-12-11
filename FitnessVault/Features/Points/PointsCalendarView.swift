@@ -17,12 +17,13 @@ struct PointsCalendarView: View {
     var body: some View {
         let month = shownMonth ?? life.today.monthKey
         let today = life.today
+        let lastMonth = max(today.monthKey, life.timeline.challengeEnd.monthKey)
         let scores = scores(through: today)
         let counted = VitalityRules.counted(scores.mapValues(\.points))
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.m) {
-                    MonthHeader(month: month, canGoForward: month < today.monthKey) { shownMonth = $0; selected = nil }
+                    MonthHeader(month: month, canGoForward: month < lastMonth) { shownMonth = $0; selected = nil }
                     PointsSummary(month: month, today: today, counted: counted)
                     if born == nil && !loading {
                         NoticeRow(symbol: "heart.text.square",
@@ -33,9 +34,12 @@ struct PointsCalendarView: View {
                                   text: "Couldn't read Apple Health. Pull down to try again.")
                     }
                     MonthGrid(month: month, today: today, counted: counted, selected: $selected)
-                    if let day = selected ?? (month == today.monthKey ? today : nil), let score = scores[day] {
-                        DayBreakdown(day: day, input: inputs[day] ?? VitalityDayInput(), score: score,
-                                     counted: counted[day] ?? 0, age: age(on: day))
+                    if let day = selected ?? (month == today.monthKey ? today : nil) {
+                        if let score = scores[day] {
+                            DayBreakdown(day: day, input: inputs[day] ?? VitalityDayInput(), score: score,
+                                         counted: counted[day] ?? 0, age: age(on: day))
+                        }
+                        DayTodoPreview(day: day)
                     }
                     RulesCard()
                 }
@@ -285,9 +289,9 @@ private struct DayCell: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isFuture)
         .accessibilityLabel(day.longTitle)
         .accessibilityValue(isFuture ? "Not yet" : "\(points ?? 0) points")
+        .accessibilityHint("Shows that day's points and to-do list")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -391,5 +395,92 @@ private struct RulesCard: View {
             Spacer()
             Text("\(points)").font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.textPrimary)
         }
+    }
+}
+
+/// The selected day's to-do list: today's as it stands, a past day's as it was, and a future day's as the
+/// planner would lay it out now (tasks can still move as jobs get done or postponed).
+private struct DayTodoPreview: View {
+    @Environment(LifeModel.self) private var life
+    let day: DayKey
+
+    var body: some View {
+        let today = life.today
+        let schedule = life.schedule(for: day)
+        let habits = life.habits(on: day).filter(\.isCounted)
+        let plan = life.plan(for: day)
+        let progress = day <= today ? life.progress(on: day) : [:]
+        let tasks = plan.items.compactMap { item in ProjectCatalogue.task(item.taskID).map { (item, $0) } }
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title(today: today)).font(.headline).foregroundStyle(Palette.textPrimary)
+                Spacer()
+                Label(schedule.type.title, systemImage: schedule.type.symbol)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Palette.textSecondary)
+            }
+            if day > today {
+                Text("A forecast: tasks can move as jobs get done or postponed.")
+                    .font(.caption).foregroundStyle(Palette.textSecondary)
+            }
+            ForEach(schedule.commitments) { commitment in
+                Label([commitment.timeText, commitment.title].compactMap { $0 }.joined(separator: "  "),
+                      systemImage: commitment.kind.symbol)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.textSecondary)
+            }
+            if habits.isEmpty && tasks.isEmpty && !plan.laundry {
+                Text(day < Timeline.prepStart ? "Before the plan starts: nothing on the list." : "Nothing on the list.")
+                    .font(.subheadline).foregroundStyle(Palette.textSecondary)
+            }
+            ForEach(habits.filter { $0.part != .evening }) { habitRow($0, progress: progress) }
+            ForEach(tasks, id: \.0.id) { pair in
+                let (item, task) = pair
+                line(symbol: item.arranging ? "phone" : ProjectCatalogue.project(task.project).symbol,
+                     title: task.todoTitle(arranging: item.arranging, stage: life.taskState(task.id).stage),
+                     detail: task.todoDetail(item, arranging: item.arranging), done: nil)
+            }
+            if plan.laundry {
+                line(symbol: "washer", title: "Laundry: put a load on", detail: nil, done: nil)
+            }
+            ForEach(habits.filter { $0.part == .evening }) { habitRow($0, progress: progress) }
+        }
+        .surface()
+    }
+
+    private func title(today: DayKey) -> String {
+        if day == today { return "Today's list" }
+        if day == today.plus(1) { return "Tomorrow's likely list" }
+        return day > today ? "Likely list" : "That day's list"
+    }
+
+    private func habitRow(_ habit: HabitOccurrence, progress: [String: HabitProgress]) -> some View {
+        let done: Bool? = day <= life.today ? Scoring.isDone(habit, progress[habit.id]) : nil
+        return line(symbol: habit.symbol, title: habit.todoTitle,
+                    detail: habit.essential ? nil : "If you have time", done: done)
+    }
+
+    /// One item; `done` is nil for days still to come, so there's nothing to tick.
+    private func line(symbol: String, title: String, detail: String?, done: Bool?) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s) {
+            Image(systemName: done == true ? "checkmark.circle.fill" : symbol)
+                .foregroundStyle(done == true ? Palette.success : Palette.accent)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundStyle(done == true ? Palette.textTertiary : Palette.textPrimary)
+                    .strikethrough(done == true, color: Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let detail {
+                    Text(detail).font(.caption).foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(done == true ? "Done" : done == false ? "Not done" : "")
     }
 }

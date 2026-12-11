@@ -374,7 +374,13 @@ final class LifeModel {
     var habitSettingsForDisplay: HabitCatalogue.Settings { state.habitSettings }
 
     /// The plan for any day: today's kept plan, or a fresh one for another day (used for tomorrow's preview).
-    func plan(for day: DayKey) -> DayPlan { day == today ? todayPlan : freshPlan(for: day) }
+    /// Today's plan; a past day's saved plan where there is one; otherwise what the planner would pick for that day now.
+    func plan(for day: DayKey) -> DayPlan {
+        if day == today { return todayPlan }
+        if day < today, let data = snapshots[day.description]?.plan,
+           let plan = try? JSONDecoder().decode(DayPlan.self, from: data) { return plan }
+        return freshPlan(for: day)
+    }
 
     var todayPlan: DayPlan {
         guard hasStarted else { return DayPlan(day: today, items: [], laundry: false, dryOptions: []) }

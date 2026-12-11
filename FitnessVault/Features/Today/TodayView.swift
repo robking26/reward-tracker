@@ -4,8 +4,13 @@ import SwiftUI
 /// Today is a to-do list: what's left, in the order you'd do it, then what's done. One tap does the obvious thing.
 struct TodayView: View {
     @Environment(LifeModel.self) private var life
+    @Environment(TrainingModel.self) private var training
     @Binding var showingSettings: Bool
     @State private var showingCamera = false
+    /// The rehab session, opened from its to-do. Presented here, not from the row: List rows are rebuilt on
+    /// every refresh, and a cover hosted by a row tore down anything opened on top of it (the form demo sheet).
+    @State private var showingRehab = false
+    @State private var rehabStarted = false
     @State private var openTask: ProjectTask?
     @State private var customAmount: HabitOccurrence?
     @State private var dayTypeSheet = false
@@ -101,13 +106,26 @@ struct TodayView: View {
                 .presentationDetents([.medium, .large])
             }
             .fullScreenCover(isPresented: $showingCamera) { PhotoCaptureView() }
+            .fullScreenCover(isPresented: $showingRehab, onDismiss: {
+                // A rehab session started and finished from here ticks it off.
+                if rehabStarted && !training.isActive,
+                   let rehab = life.todayHabits.first(where: { $0.id == "rehab" }), !life.isDone(rehab) {
+                    life.toggle(rehab)
+                }
+                rehabStarted = false
+            }) {
+                WorkoutFlowView(rehabOnly: true)
+            }
+            .onChange(of: training.isActive) { _, active in
+                if active && showingRehab { rehabStarted = true }
+            }
         }
     }
 
     @ViewBuilder private func row(_ item: TodoItem) -> some View {
         switch item {
         case .habit(let habit):
-            HabitTodoRow(habit: habit, showingCamera: $showingCamera, customAmount: $customAmount)
+            HabitTodoRow(habit: habit, showingCamera: $showingCamera, showingRehab: $showingRehab, customAmount: $customAmount)
         case .task(let task, let planned):
             TaskTodoRow(task: task, item: planned, openTask: $openTask)
         case .laundry:
@@ -257,10 +275,9 @@ private struct ChallengeAlertRow: View {
 private struct HabitTodoRow: View {
     @Environment(LifeModel.self) private var life
     @Environment(TrainingModel.self) private var training
-    @State private var showingRehab = false
-    @State private var rehabStarted = false
     let habit: HabitOccurrence
     @Binding var showingCamera: Bool
+    @Binding var showingRehab: Bool
     @Binding var customAmount: HabitOccurrence?
     @State private var tick = 0
 
@@ -289,16 +306,6 @@ private struct HabitTodoRow: View {
         .accessibilityHint(hint)
         .sensoryFeedback(.impact(weight: .light), trigger: tick)
         .sensoryFeedback(.success, trigger: done) { old, new in !old && new }
-        .fullScreenCover(isPresented: $showingRehab, onDismiss: {
-            // A rehab session started and finished from here ticks it off.
-            if rehabStarted && !training.isActive && !life.isDone(habit) { life.toggle(habit) }
-            rehabStarted = false
-        }) {
-            WorkoutFlowView(rehabOnly: true)
-        }
-        .onChange(of: training.isActive) { _, active in
-            if active && showingRehab { rehabStarted = true }
-        }
     }
 
     private var isRehab: Bool { habit.id == "rehab" }
