@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Four tabs: Today (the daily plan), Train, Progress and Life (the Life Reset projects). Settings sits in the toolbar.
+/// Five tabs: Today (the daily plan), Train, Progress, Points (a Vitality points calendar) and Life (the Life Reset projects). Settings sits in the toolbar.
 /// The money vault, the kitchen and the calendar planner are no longer shown; their data is kept.
 struct RootView: View {
     @State private var showingSettings = false
@@ -18,6 +18,9 @@ struct RootView: View {
             TransformationProgressView(showingSettings: $showingSettings)
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(AppRouter.Tab.progress)
+            PointsCalendarView(showingSettings: $showingSettings)
+                .tabItem { Label("Points", systemImage: "calendar") }
+                .tag(AppRouter.Tab.points)
             LifeView(showingSettings: $showingSettings)
                 .tabItem { Label("Life", systemImage: "house") }
                 .tag(AppRouter.Tab.life)

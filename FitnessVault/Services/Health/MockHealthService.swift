@@ -12,6 +12,27 @@ final class MockHealthService: HealthDataProviding, @unchecked Sendable {
     }
 
     func access() async -> HealthAccess { .requested }
+
+    func dateOfBirth() async -> DateComponents? { DateComponents(year: 1988, month: 6, day: 14) }
+
+    /// Deterministic steps and the odd heart-rate workout, so the points calendar has something to show.
+    func vitalityInputs(from start: DayKey, through end: DayKey) async throws -> [DayKey: VitalityDayInput] {
+        let today = DayKey(now(), calendar: calendar)
+        var result: [DayKey: VitalityDayInput] = [:]
+        var day = start
+        while day <= end {
+            let reading = Self.reading(for: day, partial: day == today)
+            var input = VitalityDayInput(steps: reading.steps)
+            if (day.day * 7 + day.month) % 3 == 0 {
+                let minutes = Double(30 + (day.day % 4) * 10)
+                input.workouts = [VitalityWorkout(start: day.date(atMinute: 18 * 60, calendar: calendar), minutes: minutes,
+                                                  averageHeartRate: Double(115 + (day.day % 5) * 8), title: "Strength")]
+            }
+            result[day] = input
+            day = day.adding(days: 1, calendar: calendar)
+        }
+        return result
+    }
     func requestAccess() async throws {}
 
     func readings(from start: DayKey, through end: DayKey) async throws -> [DayKey: HealthDayReading] {

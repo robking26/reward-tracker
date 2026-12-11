@@ -93,6 +93,10 @@ final class ScreenshotTests: XCTestCase {
         }
         try await capture("life-today-xxl", height: 2_400, TodayView(showingSettings: .constant(false)),
                           model, training, kitchen, life: life, style: .light, typeSize: .accessibility2)
+        try await capture("life-points-light", height: 1_500, PointsCalendarView(showingSettings: .constant(false)),
+                          model, training, kitchen, life: life, style: .light)
+        try await capture("life-points-dark", height: 1_500, PointsCalendarView(showingSettings: .constant(false)),
+                          model, training, kitchen, life: life, style: .dark)
         try await capture("life-challenge-day", height: 1_100, NavigationStack { ChallengeDayView(day: London.day(2027, 2, 2)) },
                           model, training, kitchen, life: life, style: .light)
     }

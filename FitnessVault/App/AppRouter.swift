@@ -6,7 +6,7 @@ import Observation
 @Observable
 final class AppRouter {
     enum Tab: String, Hashable {
-        case today, train, progress, life
+        case today, train, progress, points, life
     }
 
     enum Sheet: String, Identifiable {

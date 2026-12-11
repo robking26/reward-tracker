@@ -53,8 +53,14 @@ protocol HealthDataProviding: AnyObject, Sendable {
     func swims(since start: Date) async throws -> [SwimSample]
     /// Every workout recorded between the two days (inclusive), of any type, for the 75 Hard workout count.
     func workouts(from start: DayKey, through end: DayKey) async throws -> [WorkoutEntry]
+    /// Steps and workouts (with average heart rate) per day, for Vitality points.
+    func vitalityInputs(from start: DayKey, through end: DayKey) async throws -> [DayKey: VitalityDayInput]
+    /// Date of birth from the Health profile, for the age-related maximum heart rate.
+    func dateOfBirth() async -> DateComponents?
 }
 
 extension HealthDataProviding {
     func workouts(from start: DayKey, through end: DayKey) async throws -> [WorkoutEntry] { [] }
+    func vitalityInputs(from start: DayKey, through end: DayKey) async throws -> [DayKey: VitalityDayInput] { [:] }
+    func dateOfBirth() async -> DateComponents? { nil }
 }

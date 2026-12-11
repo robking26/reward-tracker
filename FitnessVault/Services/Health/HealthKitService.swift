@@ -34,6 +34,9 @@ final class HealthKitService: HealthDataProviding, @unchecked Sendable {
         types.insert(HKObjectType.activitySummaryType())
         types.insert(HKQuantityType(.bodyMass))
         types.insert(HKQuantityType(.bodyFatPercentage))
+        // Vitality points: workout heart rate against the age-related maximum.
+        types.insert(HKQuantityType(.heartRate))
+        types.insert(HKCharacteristicType(.dateOfBirth))
         return types
     }
 
@@ -178,6 +181,35 @@ final class HealthKitService: HealthDataProviding, @unchecked Sendable {
             return WorkoutEntry(id: workout.uuid.uuidString, kind: kind, start: workout.startDate, end: workout.endDate,
                                 source: .health, title: "\(kind.title) · \(workout.sourceRevision.source.name)")
         }
+    }
+
+    func vitalityInputs(from start: DayKey, through end: DayKey) async throws -> [DayKey: VitalityDayInput] {
+        guard HKHealthStore.isHealthDataAvailable() else { return [:] }
+        let startDate = start.startDate(calendar: calendar)
+        let endDate = end.endDate(calendar: calendar)
+        var result: [DayKey: VitalityDayInput] = [:]
+        for (day, steps) in try await dailySums(.stepCount, unit: .count(), from: startDate, to: endDate) {
+            result[day, default: VitalityDayInput()].steps = Int(steps.rounded(.down))
+        }
+        let predicate = HKQuery.predicateForSamples(withStart: startDate, end: endDate, options: .strictStartDate)
+        let workouts = try await HKSampleQueryDescriptor(predicates: [.workout(predicate)],
+                                                         sortDescriptors: [SortDescriptor(\.startDate)]).result(for: store)
+        let heartRate = HKQuantityType(.heartRate)
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        for workout in workouts {
+            let day = DayKey(workout.startDate, calendar: calendar)
+            let average = workout.statistics(for: heartRate)?.averageQuantity()?.doubleValue(for: bpm)
+            let kind = Self.kind(of: workout.workoutActivityType)
+            result[day, default: VitalityDayInput()].workouts.append(
+                VitalityWorkout(start: workout.startDate, minutes: workout.duration / 60, averageHeartRate: average,
+                                title: kind.title))
+        }
+        return result
+    }
+
+    func dateOfBirth() async -> DateComponents? {
+        guard HKHealthStore.isHealthDataAvailable() else { return nil }
+        return try? store.dateOfBirthComponents()
     }
 
     private static func kind(of type: HKWorkoutActivityType) -> WorkoutKind {
